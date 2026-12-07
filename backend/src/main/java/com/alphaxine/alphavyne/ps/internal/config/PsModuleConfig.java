@@ -1,0 +1,36 @@
+package com.alphaxine.alphavyne.ps.internal.config;
+
+import com.alphaxine.alphavyne.platform.config.api.ConfigKeyProvider;
+import com.alphaxine.alphavyne.platform.config.api.ConfigKeySpec;
+import com.alphaxine.alphavyne.platform.config.api.ConfigKeySpec.ValueType;
+import com.alphaxine.alphavyne.platform.shell.api.ModuleDescriptor;
+import com.alphaxine.alphavyne.ps.api.PsPermissions;
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Component;
+
+@Configuration
+public class PsModuleConfig {
+    @Bean
+    public ModuleDescriptor psModuleTile() {
+        return new ModuleDescriptor("ps", "Project System (PS)", "Projects with a work-breakdown structure, budgets, cost bookings and budget against actual", "/ps", PsPermissions.MODULE_ACCESS, 110);
+    }
+
+    @Component
+    public static class Keys implements ConfigKeyProvider {
+        public static final String BLOCK_OVERRUN = "ps.budget.block_overrun", EAC_METHOD = "ps.evm.eac_method", REQUIRE_WBS_COMPLETE = "ps.billing.require_wbs_complete", RETENTION_AFTER_COMPLETION = "ps.billing.retention_after_completion", AMBER_BP = "ps.portfolio.amber_below_bp", RED_BP = "ps.portfolio.red_below_bp", HOURS_PER_DAY = "ps.network.hours_per_day", RISK_ITERATIONS = "ps.risk.iterations", RISK_MAX = "ps.risk.max_iterations", RISK_SEED = "ps.risk.seed";
+        @Override public List<ConfigKeySpec> keys() {
+            return List.of(new ConfigKeySpec(BLOCK_OVERRUN, ValueType.BOOLEAN, "Projects: hold cost bookings that take a WBS element beyond its budget as BLOCKED until a user with ps.pscost.override allows or rejects them", true),
+                    new ConfigKeySpec(EAC_METHOD, ValueType.STRING, "Earned value: estimate at completion by CPI (BAC / CPI, assumes today's cost efficiency continues) or BUDGET (actual + remaining budget, assumes the rest goes to plan)", "CPI"),
+                    new ConfigKeySpec(REQUIRE_WBS_COMPLETE, ValueType.BOOLEAN, "Billing plan: a milestone linked to a WBS element can be marked achieved only when the latest progress report shows that element 100 % complete", true),
+                    new ConfigKeySpec(RETENTION_AFTER_COMPLETION, ValueType.BOOLEAN, "Billing plan: retention is released only after every stage milestone is invoiced", true),
+                    new ConfigKeySpec(AMBER_BP, ValueType.NUMBER, "Portfolio: a project is AMBER when its CPI or SPI is below this, in basis points (10000 = 1.00)", 9500L),
+                    new ConfigKeySpec(RED_BP, ValueType.NUMBER, "Portfolio: a project is RED when its CPI or SPI is below this, in basis points", 9000L),
+                    new ConfigKeySpec(HOURS_PER_DAY, ValueType.NUMBER, "Schedule exchange: working hours in a working day, used to convert MS Project and Primavera durations and lags to days", 8L),
+                    new ConfigKeySpec(RISK_ITERATIONS, ValueType.NUMBER, "Schedule risk: default number of simulation runs", 1000L),
+                    new ConfigKeySpec(RISK_MAX, ValueType.NUMBER, "Schedule risk: the most runs a request may ask for", 10000L),
+                    new ConfigKeySpec(RISK_SEED, ValueType.NUMBER, "Schedule risk: default seed of the random generator (the same seed gives the same result)", 20261126L));
+        }
+    }
+}

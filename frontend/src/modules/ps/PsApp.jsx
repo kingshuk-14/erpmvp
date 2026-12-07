@@ -1,0 +1,216 @@
+import { useState } from 'react';
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Async, Card, Empty, PageHeader } from '../../components/ui.jsx';
+import { useQuery } from '../../api.js';
+import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
+import { Feedback, useAction } from '../../admin/common.jsx';
+import ModuleShell from '../../docs/ModuleShell.jsx';
+import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
+import { ps } from '../../docs/docApi.js';
+import { showValue } from '../../docs/fields.js';
+import { NetworkImport, Resources, networkExtras } from './Network.jsx';
+
+const NAV = [
+  ['/ps/portfolio', 'Portfolio', 'ps.portfolio.read'],
+  ['/ps/cost-centres', 'Budget by cost centre', 'ps.budget.read'],
+  ['/ps/pstemplate', 'Project templates', 'ps.pstemplate.read'],
+  ['/ps/project', 'Projects', 'ps.project.read'],
+  ['/ps/pscost', 'Cost bookings', 'ps.pscost.read'],
+  ['/ps/psprogress', 'Progress reports', 'ps.psprogress.read'],
+  ['/ps/psnetwork', 'Activity networks', 'ps.psnetwork.read'],
+  ['/ps/network-import', 'Import schedule', 'ps.network.exchange'],
+  ['/ps/resources', 'Resource loading', 'ps.network.analyse'],
+  ['/ps/billplan', 'Billing plans', 'ps.billplan.read'],
+  ['/ps/changeorder', 'Change orders', 'ps.changeorder.read'],
+  ['/ps/gatereview', 'Stage-gate reviews', 'ps.gatereview.read'],
+];
+const R = '/ps';
+const money = (v) => showValue({ type: 'MONEY' }, v);
+const today = () => new Date().toISOString().slice(0, 10);
+
+function ReconcileExtras({ doc }) {
+  const { can } = useAuth();
+  const q = useQuery(() => (can('ps.budget.read') ? ps.reconciliation(doc.number) : Promise.resolve(null)), [doc.number, doc.version]);
+  return (
+    <Async q={q}>{(r) => !r ? null : (
+      <Card title="Reconciliation with Controlling">
+        <p role="status">{r.reconciled ? `All ${r.bookingsChecked} booking(s) are in Controlling at their own amount (${money(r.psTotal)}).` : `${r.differences.length} booking(s) differ: project ${money(r.psTotal)}, Controlling ${money(r.controllingTotal)} on cost centre ${r.costCentre}.`} The ledger (FI) is not part of this check: project bookings are management-accounting entries.</p>
+        {!r.reconciled && <table className="tbl compact" aria-label="Reconciliation differences"><thead><tr><th>Booking</th><th>Status</th><th className="r">Project</th><th className="r">Controlling</th><th className="r">Difference</th></tr></thead>
+          <tbody>{r.differences.map((x) => <tr key={x.booking}><td className="mono">{x.booking}</td><td>{x.status}</td><td className="r num">{money(x.psAmount)}</td><td className="r num">{money(x.controllingAmount)}</td><td className="r num">{money(x.difference)}</td></tr>)}</tbody></table>}
+      </Card>
+    )}</Async>
+  );
+}
+
+function CostCentreView() {
+  const [company, setCompany] = useState('1000');
+  const q = useQuery(() => ps.costCentres(company), [company]);
+  return (
+    <>
+      <PageHeader title="Budget by cost centre" subtitle="Budget and actual of the projects that collect their cost on each cost centre, with the share of every project." />
+      <Card><div className="form-grid" role="group" aria-label="Filter"><label>Company code<input value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Cost-centre view company" /></label></div></Card>
+      <Card>
+        <Async q={q}>{(r) => r.rows.length === 0 ? <Empty>No projects yet.</Empty> : (
+          <>
+            <p role="status">Total budget <strong className="num">{money(r.totalBudget)}</strong>, actual <strong className="num">{money(r.totalActual)}</strong>.</p>
+            <table className="tbl compact" aria-label="Cost centres"><thead><tr><th>Cost centre</th><th className="r">Budget</th><th className="r">Actual</th><th className="r">Remaining</th><th className="r">Used %</th><th>Projects</th></tr></thead>
+              <tbody>{r.rows.map((x) => <tr key={x.costCentre}><td className="mono">{x.costCentre}</td><td className="r num">{money(x.budget)}</td><td className="r num">{money(x.actual)}</td><td className="r num">{money(x.remaining)}</td><td className="r">{x.percent}</td><td>{x.projects.map((p) => p.project).join(', ')}</td></tr>)}</tbody></table>
+          </>
+        )}</Async>
+      </Card>
+    </>
+  );
+}
+
+function BudgetExtras({ doc }) {
+  const { can } = useAuth();
+  const q = useQuery(() => ps.budget(doc.number), [doc.number, doc.version]);
+  if (!can('ps.budget.read')) return null;
+  return (
+    <Card title="Budget against actual">
+      <Async q={q}>{(r) => (
+        <>
+          <p role="status">Budget <strong className="num">{money(r.totalBudget)}</strong>, actual <strong className="num">{money(r.totalActual)}</strong>, remaining <strong className="num">{money(r.remaining)}</strong>. Parent elements roll up their children; blocked or rejected bookings are not counted.</p>
+          <table className="tbl compact" aria-label="Budget against actual"><thead><tr><th>WBS</th><th>Name</th><th className="r">Budget</th><th className="r">Actual</th><th className="r">Remaining</th><th className="r">Used %</th></tr></thead>
+            <tbody>{r.rows.map((x) => <tr key={x.wbs}><td className="mono">{x.wbs}</td><td>{x.name}</td><td className="r num">{money(x.budget)}</td><td className="r num">{money(x.actual)}</td><td className="r num">{money(x.remaining)}</td><td className="r">{x.percent}</td></tr>)}</tbody></table>
+        </>
+      )}</Async>
+    </Card>
+  );
+}
+
+const pct = (v) => (v == null ? '-' : v);
+
+function EvmExtras({ doc }) {
+  const { can } = useAuth();
+  const [asOf, setAsOf] = useState('');
+  const q = useQuery(() => ps.evm(doc.number, asOf), [doc.number, doc.version, asOf]);
+  if (!can('ps.evm.read')) return null;
+  return (
+    <Card title="Earned value">
+      <label>As of <input aria-label="Earned value as of" value={asOf} onChange={(e) => setAsOf(e.target.value)} placeholder="YYYY-MM-DD (blank = today)" /></label>
+      <Async q={q}>{(r) => (
+        <>
+          <p role="status">As of {r.asOf}: CPI {pct(r.total.cpi)}, SPI {pct(r.total.spi)}, estimate at completion {r.total.eac == null ? 'not available' : money(r.total.eac)} against budget {money(r.total.bac)} ({r.eacMethod} method).</p>
+          <table className="tbl compact" aria-label="Earned value"><thead><tr><th>WBS</th><th>Name</th><th className="r">BAC</th><th className="r">BCWS</th><th className="r">BCWP</th><th className="r">ACWP</th><th className="r">CV</th><th className="r">SV</th><th className="r">CPI</th><th className="r">SPI</th><th className="r">EAC</th><th className="r">ETC</th></tr></thead>
+            <tbody>{[...r.rows, r.total].map((x) => <tr key={x.wbs}><td className="mono">{x.wbs}</td><td>{x.name}</td><td className="r num">{money(x.bac)}</td><td className="r num">{money(x.bcws)}</td><td className="r num">{money(x.bcwp)}</td><td className="r num">{money(x.acwp)}</td><td className="r num">{money(x.cv)}</td><td className="r num">{money(x.sv)}</td><td className="r num">{pct(x.cpi)}</td><td className="r num">{pct(x.spi)}</td><td className="r num">{x.eac == null ? '-' : money(x.eac)}</td><td className="r num">{x.etc == null ? '-' : money(x.etc)}</td></tr>)}</tbody></table>
+          <p role="note">{r.assumption}</p>
+        </>
+      )}</Async>
+    </Card>
+  );
+}
+
+function GateExtras({ doc }) {
+  const { can } = useAuth();
+  const q = useQuery(() => ps.gates(doc.number), [doc.number, doc.version]);
+  if (!can('ps.gatereview.read')) return null;
+  return (
+    <Card title="Stage gates">
+      <Async q={q}>{(r) => r.gates.length === 0 ? <p>No stage gates are configured (Reference data, Stage gates).</p> : (
+        <table className="tbl compact" aria-label="Stage gates"><thead><tr><th>Gate</th><th>Name</th><th>State</th><th>Blocks</th><th>Review</th></tr></thead>
+          <tbody>{r.gates.map((g) => <tr key={g.gate}><td className="mono">{g.gate}</td><td>{g.name}</td><td>{g.state}</td><td>{[g.blocksCost && 'cost', g.blocksBilling && 'billing'].filter(Boolean).join(', ') || '-'}</td><td>{g.review ? <Link to={`/ps/gatereview/${g.review}`}>{g.review}</Link> : (g.canStart ? 'ready to start' : '-')}</td></tr>)}</tbody></table>
+      )}</Async>
+    </Card>
+  );
+}
+
+function PlanExtras({ doc }) {
+  const inv = doc.data.invoices ?? [];
+  if (doc.status === 'DRAFT') return null;
+  return (
+    <Card title="Invoices of this plan">
+      <p role="status">Advance invoiced {money(doc.data.advanceInvoiced ?? 0)} of {money(doc.data.advanceAmount ?? 0)}, recovered {money(doc.data.advanceRecovered ?? 0)}; retention held {money(doc.data.retentionHeld ?? 0)}, released {money(doc.data.retentionReleased ?? 0)}.</p>
+      {inv.length === 0 ? <p>Nothing invoiced yet.</p> : (
+        <table className="tbl compact" aria-label="Plan invoices"><thead><tr><th>Invoice</th><th>Kind</th><th className="r">Net</th><th className="r">Tax</th><th>Status</th></tr></thead>
+          <tbody>{inv.map((i) => <tr key={i.number}><td className="mono"><a href={`#/sd/projbill/${i.number}`}>{i.number}</a></td><td>{i.kind}</td><td className="r num">{money(i.net)}</td><td className="r num">{money(i.tax)}</td><td>{i.status}</td></tr>)}</tbody></table>
+      )}
+    </Card>
+  );
+}
+
+function TemplateExtras({ doc }) {
+  const nav = useNavigate();
+  const [run, st] = useAction();
+  const [f, setF] = useState({ name: '', companyCode: '1000', currency: 'INR', costCentre: '', startDate: today(), totalBudget: '' });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  if (doc.status !== 'ACTIVE') return null;
+  return (
+    <Card title="Create a project from this template">
+      <div className="form-grid" role="group" aria-label="New project">
+        <label>Project name<input aria-label="New project name" value={f.name} onChange={set('name')} /></label>
+        <label>Company code<input aria-label="New project company code" value={f.companyCode} onChange={set('companyCode')} /></label>
+        <label>Currency<input aria-label="New project currency" value={f.currency} onChange={set('currency')} /></label>
+        <label>Cost centre<input aria-label="New project cost centre" value={f.costCentre} onChange={set('costCentre')} /></label>
+        <label>Start date<input aria-label="New project start date" value={f.startDate} onChange={set('startDate')} /></label>
+        <label>Total budget (minor units)<input aria-label="New project budget" value={f.totalBudget} onChange={set('totalBudget')} /></label>
+      </div>
+      <button className="btn" disabled={st.busy} onClick={async () => {
+        const r = await run(() => ps.instantiateTemplate(doc.number, { ...f, totalBudget: f.totalBudget === '' ? null : Number(f.totalBudget), createNetwork: true }), 'Project created.');
+        if (r) nav(`/ps/project/${r.project}`);
+      }}>Create project</button>
+      <Feedback state={st} />
+    </Card>
+  );
+}
+
+const HEALTH = { RED: 'Red', AMBER: 'Amber', GREEN: 'Green', NO_DATA: 'No data' };
+
+function Portfolio() {
+  const [f, setF] = useState({ site: '', manager: '', status: '', groupBy: '', asOf: '' });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const q = useQuery(() => ps.portfolio(f), [f.site, f.manager, f.status, f.groupBy, f.asOf]);
+  return (
+    <>
+      <PageHeader title="Project portfolio" subtitle="Every project you may see with earned value, billing and gate position. Health is red or amber when CPI or SPI falls below the configured thresholds. Open a project for its WBS elements, cost bookings and gates." />
+      <Card><div className="form-grid" role="group" aria-label="Filter">
+        <label>Site<input value={f.site} onChange={set('site')} /></label>
+        <label>Manager<input value={f.manager} onChange={set('manager')} /></label>
+        <label>Status<select value={f.status} onChange={set('status')}><option value="">All</option>{['PLANNED', 'ACTIVE', 'CLOSED'].map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label>Group by<select value={f.groupBy} onChange={set('groupBy')}><option value="">None</option>{['site', 'manager', 'status', 'company'].map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label>As of<input value={f.asOf} onChange={set('asOf')} placeholder="YYYY-MM-DD" /></label>
+      </div></Card>
+      <Async q={q}>{(r) => (
+        <>
+          {r.totalsByCurrency.map((t) => <p key={t.currency} role="status">{t.currency}: {t.projects} project(s), budget {money(t.bac)}, earned {money(t.bcwp)}, actual {money(t.acwp)}, CPI {pct(t.cpi)}, SPI {pct(t.spi)}, estimate at completion {money(t.eac)}{t.projectsWithoutEstimate ? ` (${t.projectsWithoutEstimate} without an estimate)` : ''}; {t.red} red, {t.amber} amber; invoiced {money(t.invoiced)} of contract {money(t.contractValue)}.</p>)}
+          {r.groups && <Card title={`By ${r.groupBy}`}><table className="tbl compact" aria-label="Groups"><thead><tr><th>{r.groupBy}</th><th className="r">Projects</th><th className="r">Budget</th><th className="r">Actual</th><th className="r">CPI</th><th className="r">SPI</th></tr></thead>
+            <tbody>{r.groups.flatMap((g) => g.totalsByCurrency.map((t) => <tr key={g.group + t.currency}><td>{g.group}</td><td className="r">{t.projects}</td><td className="r num">{money(t.bac)}</td><td className="r num">{money(t.acwp)}</td><td className="r num">{pct(t.cpi)}</td><td className="r num">{pct(t.spi)}</td></tr>))}</tbody></table></Card>}
+          <Card title="Projects">
+            {r.rows.length === 0 ? <p>No projects.</p> : (
+              <table className="tbl compact" aria-label="Portfolio"><thead><tr><th>Project</th><th>Name</th><th>Status</th><th>Site</th><th>Manager</th><th>Health</th><th className="r">Budget</th><th className="r">Earned</th><th className="r">Actual</th><th className="r">CPI</th><th className="r">SPI</th><th className="r">EAC</th><th className="r">Invoiced</th><th>Gates</th></tr></thead>
+                <tbody>{r.rows.map((x) => <tr key={x.project}><td><Link className="mono" to={`/ps/project/${x.project}`}>{x.project}</Link></td><td>{x.name}</td><td>{x.status}</td><td>{x.site ?? '-'}</td><td>{x.manager ?? '-'}</td><td>{HEALTH[x.health]}</td><td className="r num">{money(x.bac)}</td><td className="r num">{money(x.bcwp)}</td><td className="r num">{money(x.acwp)}</td><td className="r num">{pct(x.cpi)}</td><td className="r num">{pct(x.spi)}</td><td className="r num">{x.eac == null ? '-' : money(x.eac)}</td><td className="r num">{money(x.invoiced)}</td><td>{x.gatesPassed}/{x.gatesTotal}</td></tr>)}</tbody></table>
+            )}
+          </Card>
+        </>
+      )}</Async>
+    </>
+  );
+}
+
+const extras = (doc, type) => {
+  if (type.kind === 'PROJECT') return <><BudgetExtras doc={doc} /><ReconcileExtras doc={doc} /><EvmExtras doc={doc} /><GateExtras doc={doc} /></>;
+  if (type.kind === 'PSNETWORK') return networkExtras(doc);
+  if (type.kind === 'PSTEMPLATE') return <TemplateExtras doc={doc} />;
+  if (type.kind === 'BILLPLAN') return <PlanExtras doc={doc} />;
+  return null;
+};
+
+export default function PsApp() {
+  return (
+    <RequireAuth permission="ps.module.access">
+      <Routes>
+        <Route element={<ModuleShell title="Project System (PS)" tag="Projects, WBS budgets, cost bookings" nav={NAV} />}>
+          <Route index element={<Navigate to="project" replace />} />
+          <Route path="portfolio" element={<Portfolio />} />
+          <Route path="cost-centres" element={<CostCentreView />} />
+          <Route path="network-import" element={<NetworkImport />} />
+          <Route path="resources" element={<Resources />} />
+          <Route path=":kind" element={<DocList module="ps" route={R} />} />
+          <Route path=":kind/new" element={<DocForm module="ps" route={R} defaults={() => ({ companyCode: '1000', currency: 'INR', postingDate: today(), startDate: today() })} />} />
+          <Route path=":kind/:number" element={<DocDetail module="ps" route={R} extras={extras} />} />
+          <Route path=":kind/:number/edit" element={<DocForm module="ps" route={R} />} />
+        </Route>
+      </Routes>
+    </RequireAuth>
+  );
+}

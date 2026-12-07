@@ -1,0 +1,37 @@
+{{- if eq .Values.migrations.mode "job" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "avb.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels: {{ include "avb.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: {{ include "avb.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: migrate }
+    spec:
+      restartPolicy: Never
+      # Pre-install hooks run BEFORE the chart's own ServiceAccount exists (first install), so the Job must not name it; it needs no cloud identity or API access
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.backend.repository }}:{{ .Values.image.backend.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "avb.backendEnv" . | nindent 12 }}
+            - { name: MIGRATIONS_MODE, value: only }        # migrate, then exit 0
+            - { name: JOBS_ENABLED, value: "false" }
+            - { name: MANAGEMENT_PORT, value: "8081" }
+          securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+{{- end }}

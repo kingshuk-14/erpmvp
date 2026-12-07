@@ -1,0 +1,45 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "avb.fullname" . }}-backend
+  labels: {{ include "avb.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: backend } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: frontend } } }]
+      ports: [{ port: 8080 }]
+    - from:
+        - namespaceSelector:
+            matchLabels: {{ toYaml .Values.networkPolicy.monitoringNamespaceLabels | nindent 14 }}
+      ports: [{ port: 8081 }]
+  egress:
+    - to: [{ namespaceSelector: {} }]               # cluster DNS
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: {{ include "avb.cidrs" .Values.networkPolicy.databaseCidrs | nindent 8 }}
+      ports: [{ port: 5432 }]
+    - to: {{ include "avb.cidrs" (default (list "0.0.0.0/0") .Values.networkPolicy.storageCidrs) | nindent 8 }}
+      ports: [{ port: 443 }, { port: 9000 }]        # object storage / identity provider JWKS / secret managers
+    {{- if and .Values.networkPolicy.ai.egress .Values.networkPolicy.ai.cidrs }}
+    - to: {{ include "avb.cidrs" .Values.networkPolicy.ai.cidrs | nindent 8 }}
+      ports:
+        {{- range .Values.networkPolicy.ai.ports }}
+        - { port: {{ . }} }
+        {{- end }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "avb.fullname" . }}-frontend
+  labels: {{ include "avb.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: frontend } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {{ toYaml .Values.networkPolicy.ingressNamespaceLabels | nindent 14 }}
+      ports: [{ port: 8080 }]
+{{- end }}

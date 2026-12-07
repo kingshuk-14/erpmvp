@@ -1,0 +1,121 @@
+# AlphaVyne Helm values. Nothing secret belongs here: reference Kubernetes Secrets (create them with External Secrets, Sealed Secrets,
+# the cloud CSI driver, or kubectl) by name. Every key below maps to an environment variable of backend/src/main/resources/application.yml.
+nameOverride: ""
+
+image:
+  backend:  { repository: ghcr.io/your-org/alphavyne-backend,  tag: "0.2.0" }
+  frontend: { repository: ghcr.io/your-org/alphavyne-frontend, tag: "0.2.0" }
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+backend:
+  replicas: 2                      # ignored when autoscaling.enabled
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  javaToolOptions: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+  logJson: true                    # SPRING_PROFILES_ACTIVE=json-logs
+  extraEnv: []                     # [{name: X, value: y}]
+  shutdownTimeout: 30s             # spring.lifecycle.timeout-per-shutdown-phase
+  preStopSleepSeconds: 10          # lets the ingress/endpoints drop the pod before the JVM stops accepting
+  terminationGracePeriodSeconds: 60   # must exceed shutdownTimeout + preStopSleepSeconds
+  probes:
+    startup:   { path: /actuator/health/liveness,  periodSeconds: 5,  failureThreshold: 60 }   # up to 5 min for first-start migrations
+    liveness:  { path: /actuator/health/liveness,  periodSeconds: 10, failureThreshold: 3 }
+    readiness: { path: /actuator/health/readiness, periodSeconds: 5,  failureThreshold: 3 }
+  jobs:                            # background jobs, one replica at a time (PostgreSQL advisory lock)
+    enabled: true
+    names: "outbox-dispatch"       # opt in: src-risk-refresh,src-scorecards,mm-reorder
+  corsOrigins: ""                  # defaults to https://<ingress.host>
+  metrics:
+    serviceMonitor: false          # true if the Prometheus Operator CRDs exist
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+# Managed PostgreSQL 16 (RDS, Cloud SQL, Azure Database for PostgreSQL, or your own). The pgvector extension must be allowed by the service.
+database:
+  url: "jdbc:postgresql://CHANGE-ME:5432/alphavyne?sslmode=require"
+  user: alphavyne
+  existingSecret: alphavyne-db          # must contain key DB_PASSWORD
+  passwordKey: DB_PASSWORD
+
+# Schema migrations. "job": a Helm pre-install/pre-upgrade Job runs them once (replicas then start with MIGRATIONS_MODE=skip).
+# "onStart": every replica migrates at start-up (Flyway serialises through a PostgreSQL advisory lock; fine for small installs).
+migrations:
+  mode: job
+  backoffLimit: 1
+
+auth:
+  mode: oidc                            # oidc (recommended; required for more than one replica with asymmetric keys) | local
+  existingSecret: alphavyne-app         # keys: JWT_SECRET (>=32 chars, same on every replica), BOOTSTRAP_ADMIN_PASSWORD, MFA_ENCRYPTION_KEY, CONFIG_TRANSPORT_KEY
+  oidc:
+    issuer: ""                          # e.g. https://login.example.com/realms/alphavyne
+    jwksUri: ""
+    audience: "alphavyne-api"
+    usernameClaim: preferred_username
+    mfaAcrValues: ""                    # comma list of acr values the IdP uses to assert MFA
+    autoProvision: true
+
+# Object storage for documents, attachments and the PLM vault.
+storage:
+  backend: s3                           # s3 (AWS S3, MinIO, any S3-compatible) | gcs | local
+  s3:
+    bucket: ""
+    region: us-east-1
+    endpoint: ""                        # set for MinIO / on-prem, e.g. http://minio.storage.svc:9000
+    pathStyle: false
+    # Credentials: leave both empty on EKS to use IRSA (serviceAccount.annotations below); otherwise name a Secret with these keys.
+    existingSecret: ""                  # keys: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+  gcs:
+    bucket: ""
+    tokenSecret: ""                     # empty = GKE Workload Identity (metadata server); else a Secret with key GCS_TOKEN
+  local:
+    persistence: { enabled: true, size: 20Gi, storageClass: "", accessMode: ReadWriteMany }   # RWX needed with more than one replica
+
+# Secret-reference backends (aws-sm:, gcp-sm:, azure-kv:, vault:, file:) read these non-secret settings.
+secretsBackend:
+  awsRegion: ""
+  vaultAddress: ""
+  fileMount: { enabled: false, secretName: "", path: /run/secrets }
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}                       # EKS: eks.amazonaws.com/role-arn ; GKE: iam.gke.io/gcp-service-account
+
+ingress:
+  enabled: true
+  className: nginx
+  host: erp.example.com
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 25m
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+  tls: { enabled: true, secretName: alphavyne-tls }   # create with cert-manager or your CA
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget: { enabled: true, minAvailable: 1 }
+
+# NetworkPolicy: the back end may reach DNS, PostgreSQL, object storage and (only if listed) AI providers. The application itself keeps AI
+# egress default-deny (Admin Console > AI settings); this is the network-level second lock. Policies need a CNI that enforces them.
+networkPolicy:
+  enabled: true
+  databaseCidrs: ["10.0.0.0/8"]         # the managed database's address range
+  storageCidrs: []                      # object storage endpoint ranges; empty = any HTTPS (0.0.0.0/0:443)
+  ai:
+    egress: false                       # allow HTTPS to the CIDRs below (cloud AI providers / your on-prem model server)
+    cidrs: []
+    ports: [443]
+  ingressNamespaceLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  monitoringNamespaceLabels: { kubernetes.io/metadata.name: monitoring }
+
+podSecurityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+containerSecurityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: alphavyne
+description: AlphaVyne ERP (Spring Boot back end + React front end). Starting point for Kubernetes on any cloud or on-prem; NOT validated with helm in the environment it was written in.
+type: application
+version: 0.1.0
+appVersion: "0.2.0"

@@ -1,0 +1,156 @@
+# AlphaVyne - on-premises / air-gap-capable stack (refreshed for Spring Security OIDC, MinIO object storage, one-shot migrations).
+# VALIDATED ONLY WITH `docker compose config` (syntax and interpolation). The stack itself was never started: no Docker daemon, and the back end
+# has never run under real Spring (see docs/STATUS.md). Nothing here calls a cloud service; the AI provider stays default-deny.
+#
+#   export DB_PASSWORD=... JWT_SECRET=$(openssl rand -hex 32) MFA_ENCRYPTION_KEY=$(openssl rand -hex 32) BOOTSTRAP_ADMIN_PASSWORD=...
+#   export MINIO_ROOT_USER=avb-minio MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
+#   docker compose -f docker-compose.onprem.yml up --build -d                  # local logins (+ mandatory MFA), no Keycloak
+#   AUTH_MODE=oidc OIDC_ISSUER=http://keycloak:8080/realms/alphavyne \
+#   docker compose -f docker-compose.onprem.yml --profile sso up --build -d    # + Keycloak realm "alphavyne" (see docs/DEPLOYMENT.md)
+#
+# Build the images on a connected machine, then `docker save` / `docker load` them into the isolated network (pull minio, mc, keycloak, pgvector too).
+# Secrets come from the environment (or an .env file kept out of git); none is stored in this file or in an image.
+x-backend-env: &backend-env
+  DB_URL: jdbc:postgresql://db:5432/alphavyne
+  DB_USER: alphavyne
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+  AUTH_MODE: ${AUTH_MODE:-local}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (>= 32 characters)}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?set MFA_ENCRYPTION_KEY (>= 32 characters)}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?set BOOTSTRAP_ADMIN_PASSWORD (>= 12 characters)}
+  OIDC_ISSUER: ${OIDC_ISSUER:-}
+  OIDC_JWKS_URI: ${OIDC_JWKS_URI:-}
+  OIDC_AUDIENCE: ${OIDC_AUDIENCE:-alphavyne-api}
+  OIDC_MFA_ACR_VALUES: ${OIDC_MFA_ACR_VALUES:-}
+  CONFIG_TRANSPORT_KEY: ${CONFIG_TRANSPORT_KEY:-}
+  CONFIG_FOUR_EYES: ${CONFIG_FOUR_EYES:-true}
+  DEMO_DATA: "false"
+  CORS_ORIGINS: ${PUBLIC_URL:-http://localhost:5173}
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-json-logs}
+  STORAGE_BACKEND: s3
+  STORAGE_S3_BUCKET: ${MINIO_BUCKET:-alphavyne}
+  STORAGE_S3_ENDPOINT: http://minio:9000
+  STORAGE_S3_PATH_STYLE: "true"
+  STORAGE_S3_ACCESS_KEY_REF: env:AWS_ACCESS_KEY_ID
+  STORAGE_S3_SECRET_KEY_REF: env:AWS_SECRET_ACCESS_KEY
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: alphavyne
+      POSTGRES_USER: alphavyne
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alphavyne -d alphavyne"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  minio:
+    image: minio/minio:latest        # pin a RELEASE tag you have tested before production
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  minio-init:                        # creates the bucket once, then exits
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/${MINIO_BUCKET:-alphavyne}"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    restart: "no"
+    networks: [internal]
+
+  migrate:                           # one-shot schema migration (MIGRATIONS_MODE=only exits 0 when done)
+    build: ./backend
+    environment:
+      <<: *backend-env
+      MIGRATIONS_MODE: only
+      JOBS_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks: [internal]
+
+  backend:
+    build: ./backend
+    environment:
+      <<: *backend-env
+      MIGRATIONS_MODE: skip
+      JOBS_ENABLED: "true"
+      JOBS_NAMES: ${JOBS_NAMES:-outbox-dispatch}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    # healthcheck comes from the image (liveness on the management port 8081, which is never published)
+    restart: unless-stopped
+    stop_grace_period: 45s           # > spring.lifecycle.timeout-per-shutdown-phase (30 s)
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [internal]
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:5173:8080"
+    read_only: true
+    tmpfs: [/tmp, /etc/nginx/conf.d]
+    restart: unless-stopped
+    networks: [internal]
+
+  keycloak:
+    profiles: ["sso"]
+    image: quay.io/keycloak/keycloak:25.0
+    command: ["start-dev", "--import-realm"]      # start-dev is NOT production mode: for production use `start` with TLS, a hostname and an external database
+    environment:
+      # Keycloak 26+ reads KC_BOOTSTRAP_ADMIN_*; 25 (the pinned image) reads KEYCLOAK_ADMIN / KEYCLOAK_ADMIN_PASSWORD. Both are set so the first admin exists on either.
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD when the sso profile is used}
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_DB: dev-file
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:5173}     # substituted into the realm's redirect URIs
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:8081:8080"
+    restart: unless-stopped
+    networks: [internal]
+
+networks:
+  internal: {}
+
+volumes:
+  pgdata:
+  miniodata:

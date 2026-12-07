@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V8.4/API/BusinessObjects">
+  <Calendar><ObjectId>1</ObjectId><Name>Kolkata site (demo)</Name><Type>Global</Type>
+    <StandardWorkWeek>
+      <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>16:00:00</Finish></WorkTime></StandardWorkHours>
+      <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>16:00:00</Finish></WorkTime></StandardWorkHours>
+      <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>16:00:00</Finish></WorkTime></StandardWorkHours>
+      <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>16:00:00</Finish></WorkTime></StandardWorkHours>
+      <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>16:00:00</Finish></WorkTime></StandardWorkHours>
+      <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+      <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+    <HolidayOrExceptions><HolidayOrException><Date>2026-12-25T00:00:00</Date></HolidayOrException></HolidayOrExceptions>
+  </Calendar>
+  <Resource><ObjectId>10</ObjectId><Id>WELDER</Id><Name>Welding crew (demo)</Name><ResourceType>Labor</ResourceType></Resource>
+  <Project>
+    <ObjectId>1</ObjectId><Name>Line expansion (authored sample)</Name>
+    <Activity><ObjectId>101</ObjectId><Id>A10</Id><Name>Foundation (demo)</Name><Type>Task Dependent</Type><PlannedDuration>40</PlannedDuration><CalendarObjectId>1</CalendarObjectId></Activity>
+    <Activity><ObjectId>102</ObjectId><Id>A20</Id><Name>Erect frame (demo)</Name><Type>Task Dependent</Type><PlannedDuration>80</PlannedDuration><CalendarObjectId>1</CalendarObjectId></Activity>
+    <Relationship><PredecessorActivityObjectId>101</PredecessorActivityObjectId><SuccessorActivityObjectId>102</SuccessorActivityObjectId><Type>Finish to Start</Type><Lag>0</Lag></Relationship>
+    <ResourceAssignment><ObjectId>1</ObjectId><ActivityObjectId>102</ActivityObjectId><ResourceObjectId>10</ResourceObjectId><PlannedUnits>160</PlannedUnits><PlannedCost>8000.00</PlannedCost></ResourceAssignment>
+  </Project>
+</APIBusinessObjects>

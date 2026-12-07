@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V8.4/API/BusinessObjects">
+  <Project>
+    <ObjectId>1</ObjectId>
+    <Name>Plant fit-out (demo)</Name>
+    <Activity><ObjectId>300</ObjectId><Id>A10</Id><Name>Design (demo)</Name><Type>Task Dependent</Type><PlannedDuration>40</PlannedDuration></Activity>
+    <Activity><ObjectId>301</ObjectId><Id>A20</Id><Name>Procure equipment (demo)</Name><Type>Task Dependent</Type><PlannedDuration>80</PlannedDuration></Activity>
+    <Activity><ObjectId>302</ObjectId><Id>A30</Id><Name>Civil works (demo)</Name><Type>Task Dependent</Type><PlannedDuration>64</PlannedDuration></Activity>
+    <Activity><ObjectId>303</ObjectId><Id>A40</Id><Name>Install (demo)</Name><Type>Task Dependent</Type><PlannedDuration>48</PlannedDuration></Activity>
+    <Activity><ObjectId>304</ObjectId><Id>A50</Id><Name>Commission (demo)</Name><Type>Task Dependent</Type><PlannedDuration>24</PlannedDuration></Activity>
+    <Activity><ObjectId>305</ObjectId><Id>A60</Id><Name>Handover (demo)</Name><Type>Finish Milestone</Type><PlannedDuration>0</PlannedDuration></Activity>
+    <Relationship><PredecessorActivityObjectId>300</PredecessorActivityObjectId><SuccessorActivityObjectId>301</SuccessorActivityObjectId><Type>Finish to Start</Type><Lag>0</Lag></Relationship>
+    <Relationship><PredecessorActivityObjectId>300</PredecessorActivityObjectId><SuccessorActivityObjectId>302</SuccessorActivityObjectId><Type>Start to Start</Type><Lag>16</Lag></Relationship>
+    <Relationship><PredecessorActivityObjectId>301</PredecessorActivityObjectId><SuccessorActivityObjectId>303</SuccessorActivityObjectId><Type>Finish to Start</Type><Lag>0</Lag></Relationship>
+    <Relationship><PredecessorActivityObjectId>302</PredecessorActivityObjectId><SuccessorActivityObjectId>303</SuccessorActivityObjectId><Type>Finish to Start</Type><Lag>0</Lag></Relationship>
+    <Relationship><PredecessorActivityObjectId>303</PredecessorActivityObjectId><SuccessorActivityObjectId>304</SuccessorActivityObjectId><Type>Finish to Start</Type><Lag>8</Lag></Relationship>
+    <Relationship><PredecessorActivityObjectId>304</PredecessorActivityObjectId><SuccessorActivityObjectId>305</SuccessorActivityObjectId><Type>Finish to Start</Type><Lag>0</Lag></Relationship>
+  </Project>
+</APIBusinessObjects>

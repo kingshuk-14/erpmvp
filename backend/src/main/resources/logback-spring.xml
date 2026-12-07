@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Default: human-readable console lines. Profile "json-logs" (SPRING_PROFILES_ACTIVE=json-logs): one JSON object per line on stdout
+     for Loki / CloudWatch / Cloud Logging / ELK. Never log secrets: configuration holds secret references only. -->
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+  <springProfile name="json-logs">
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+      <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+        <customFields>{"service":"alphavyne-backend"}</customFields>
+        <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
+          <maxDepthPerThrowable>30</maxDepthPerThrowable>
+        </throwableConverter>
+      </encoder>
+    </appender>
+  </springProfile>
+  <springProfile name="!json-logs">
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+  </springProfile>
+  <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+</configuration>

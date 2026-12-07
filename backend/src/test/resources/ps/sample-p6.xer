@@ -1,0 +1,21 @@
+ERMHDR	8.4	2026-11-26	Project	demo	Demo	dbxDatabaseNoName	Project Management	USD
+%T	PROJECT
+%F	proj_id	proj_short_name
+%R	1	Plant fit-out (demo)
+%T	TASK
+%F	task_id	proj_id	task_code	task_name	task_type	target_drtn_hr_cnt	cstr_type	cstr_date
+%R	200	1	A10	Design (demo)	TT_Task	40		
+%R	201	1	A20	Procure equipment (demo)	TT_Task	80		
+%R	202	1	A30	Civil works (demo)	TT_Task	64		
+%R	203	1	A40	Install (demo)	TT_Task	48		
+%R	204	1	A50	Commission (demo)	TT_Task	24		
+%R	205	1	A60	Handover (demo)	TT_Mile	0		
+%T	TASKPRED
+%F	task_pred_id	task_id	pred_task_id	proj_id	pred_proj_id	pred_type	lag_hr_cnt
+%R	1	201	200	1	1	PR_FS	0
+%R	2	202	200	1	1	PR_SS	16
+%R	3	203	201	1	1	PR_FS	0
+%R	4	203	202	1	1	PR_FS	0
+%R	5	204	203	1	1	PR_FS	8
+%R	6	205	204	1	1	PR_FS	0
+%E

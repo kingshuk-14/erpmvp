@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project xmlns="http://schemas.microsoft.com/project">
+  <Name>Plant fit-out (demo)</Name>
+  <MinutesPerDay>480</MinutesPerDay>
+  <Tasks>
+    <Task><UID>0</UID><ID>0</ID><Name>Plant fit-out (demo)</Name><Summary>1</Summary></Task>
+    <Task><UID>1</UID><ID>1</ID><Name>Design (demo)</Name><WBS>A10</WBS><Summary>0</Summary><Milestone>0</Milestone><Duration>PT40H0M0S</Duration></Task>
+    <Task><UID>2</UID><ID>2</ID><Name>Procure equipment (demo)</Name><WBS>A20</WBS><Summary>0</Summary><Milestone>0</Milestone><Duration>PT80H0M0S</Duration><PredecessorLink><PredecessorUID>1</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task>
+    <Task><UID>3</UID><ID>3</ID><Name>Civil works (demo)</Name><WBS>A30</WBS><Summary>0</Summary><Milestone>0</Milestone><Duration>PT64H0M0S</Duration><PredecessorLink><PredecessorUID>1</PredecessorUID><Type>3</Type><LinkLag>9600</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task>
+    <Task><UID>4</UID><ID>4</ID><Name>Install (demo)</Name><WBS>A40</WBS><Summary>0</Summary><Milestone>0</Milestone><Duration>PT48H0M0S</Duration><PredecessorLink><PredecessorUID>2</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink><PredecessorLink><PredecessorUID>3</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task>
+    <Task><UID>5</UID><ID>5</ID><Name>Commission (demo)</Name><WBS>A50</WBS><Summary>0</Summary><Milestone>0</Milestone><Duration>PT24H0M0S</Duration><PredecessorLink><PredecessorUID>4</PredecessorUID><Type>1</Type><LinkLag>4800</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task>
+    <Task><UID>6</UID><ID>6</ID><Name>Handover (demo)</Name><WBS>A60</WBS><Summary>0</Summary><Milestone>1</Milestone><Duration>PT0H0M0S</Duration><PredecessorLink><PredecessorUID>5</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task>
+  </Tasks>
+</Project>

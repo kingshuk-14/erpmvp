@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://erp-mvp-8245.onrender.com/api/$1"
+    }
+  ]
+}

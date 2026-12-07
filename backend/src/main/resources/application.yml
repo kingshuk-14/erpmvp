@@ -1,0 +1,121 @@
+spring:
+  application:
+    name: alphavyne-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/alphavyne}
+    username: ${DB_USER:alphavyne}
+    password: ${DB_PASSWORD:alphavyne}
+  flyway:
+    enabled: false          # migrations are run per module by app.DatabaseMigrations (one history table per schema)
+  jackson:
+    deserialization:
+      # 10.5 must be rejected, not silently truncated to 10 (money is whole paise).
+      accept-float-as-int: false
+    serialization:
+      write-dates-as-timestamps: false
+
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:false}   # off by default: the document is not permission-protected. Enable in dev/CI to export the API contract.
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false
+
+server:
+  port: 8080
+  shutdown: graceful                  # stop accepting new requests, let in-flight ones finish (see spring.lifecycle below)
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:framework}   # honour X-Forwarded-* from the ingress / load balancer
+  tomcat:
+    max-swallow-size: 2MB
+
+# Kubernetes: terminationGracePeriodSeconds must exceed this plus the pre-stop sleep (see deploy/helm).
+spring.lifecycle.timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:30s}
+
+management:
+  # Actuator runs on its own port so the ingress never exposes it. Probes and Prometheus scrape the management port (8081).
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true                  # /actuator/health/liveness and /actuator/health/readiness
+      show-details: never
+      group:
+        liveness:
+          include: livenessState       # never includes the database: a database outage must not restart every pod
+        readiness:
+          include: readinessState,db   # not ready until migrations ran and the database answers
+    prometheus:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+alphavyne:
+  auth:
+    mode: ${AUTH_MODE:local}                          # local = built-in login (dev / small installs); oidc = external IdP (Keycloak etc.)
+    jwt-secret: ${JWT_SECRET:}                        # local mode: >= 32 chars; empty = random key per start
+    token-ttl-minutes: ${TOKEN_TTL_MINUTES:480}
+    bootstrap-admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}   # empty = generate one and log it once
+    password-min-length: ${PASSWORD_MIN_LENGTH:12}
+    max-failed-attempts: ${MAX_FAILED_ATTEMPTS:5}
+    lock-minutes: ${LOCK_MINUTES:15}
+    mfa:
+      encryption-key: ${MFA_ENCRYPTION_KEY:}            # >= 32 chars: AES-256-GCM key for TOTP seeds at rest (empty = derived from JWT_SECRET, with a warning; see IamConfig)
+    oidc:
+      issuer: ${OIDC_ISSUER:}
+      jwks-uri: ${OIDC_JWKS_URI:}
+      audience: ${OIDC_AUDIENCE:}
+      client-id: ${OIDC_CLIENT_ID:alphavyne-web}       # the SPA's PUBLIC client (authorization code + PKCE); no secret
+      scope: ${OIDC_SCOPE:openid profile}
+      username-claim: ${OIDC_USERNAME_CLAIM:preferred_username}
+      mfa-acr-values: ${OIDC_MFA_ACR_VALUES:}          # acr values by which the IdP asserts MFA (comma list)
+      mfa-amr-values: ${OIDC_MFA_AMR_VALUES:mfa,otp,hwk,swk,fpt,face,retina,pop}
+      auto-provision: ${OIDC_AUTO_PROVISION:true}     # first sign-in creates a user with NO roles
+  config:
+    four-eyes: ${CONFIG_FOUR_EYES:false}              # activator must differ from the draft's author
+    transport-key: ${CONFIG_TRANSPORT_KEY:}           # >= 32 chars; enables signed export/import
+  initial-fiscal-year: ${INITIAL_FISCAL_YEAR:2026}
+  demo-data: ${DEMO_DATA:false}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+  migrations:
+    mode: ${MIGRATIONS_MODE:on-start}                 # on-start | skip | only (see app.DatabaseMigrations)
+  jobs:
+    enabled: ${JOBS_ENABLED:true}                     # background jobs run on one replica at a time (PostgreSQL advisory lock)
+    names: ${JOBS_NAMES:outbox-dispatch}              # opt in: src-risk-refresh, src-scorecards, mm-reorder
+  http:
+    timeout-seconds: ${HTTP_TIMEOUT_SECONDS:15}       # outbound calls of the storage and secret adapters
+  secrets:
+    file-dir: ${SECRETS_FILE_DIR:/run/secrets}        # file:NAME references resolve here
+    aws:
+      region: ${AWS_REGION:us-east-1}
+      endpoint: ${SECRETS_AWS_ENDPOINT:}
+      sts-endpoint: ${SECRETS_AWS_STS_ENDPOINT:}
+    vault:
+      address: ${VAULT_ADDR:}
+      mount: ${VAULT_KV_MOUNT:secret}
+  storage:
+    max-bytes: ${STORAGE_MAX_BYTES:26214400}          # upload limit per file (25 MiB); the front end proxy limit is client_max_body_size in nginx.conf
+    backend: ${STORAGE_BACKEND:local}                 # local | s3 (AWS S3, MinIO, any S3-compatible) | gcs
+    local:
+      dir: ${STORAGE_LOCAL_DIR:./data/objects}        # must be a shared persistent volume when several replicas run
+    s3:
+      bucket: ${STORAGE_S3_BUCKET:}
+      region: ${STORAGE_S3_REGION:us-east-1}
+      endpoint: ${STORAGE_S3_ENDPOINT:}               # set for MinIO / on-prem (path-style addressing is then used)
+      path-style: ${STORAGE_S3_PATH_STYLE:false}
+      access-key-ref: ${STORAGE_S3_ACCESS_KEY_REF:}      # secret REFERENCES, never values. Empty = AWS credential chain (env keys, EKS IRSA)
+      secret-key-ref: ${STORAGE_S3_SECRET_KEY_REF:}
+      session-token-ref: ${STORAGE_S3_SESSION_TOKEN_REF:}
+    gcs:
+      bucket: ${STORAGE_GCS_BUCKET:}
+      endpoint: ${STORAGE_GCS_ENDPOINT:}
+      token-ref: ${STORAGE_GCS_TOKEN_REF:}            # empty = metadata server (GKE Workload Identity)

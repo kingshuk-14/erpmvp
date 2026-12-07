@@ -1,0 +1,10 @@
+{{- if .Values.backend.metrics.serviceMonitor }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "avb.fullname" . }}-backend
+  labels: {{ include "avb.labels" . | nindent 4 }}
+spec:
+  selector: { matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }} } }
+  endpoints: [{ port: management, path: /actuator/prometheus, interval: 30s }]
+{{- end }}

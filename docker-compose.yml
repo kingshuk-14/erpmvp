@@ -1,0 +1,48 @@
+# One command: docker compose up --build   then open http://localhost:5173
+# Development defaults only - set DB_PASSWORD and DEMO_DATA=false for anything real.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: alphavyne
+      POSTGRES_USER: alphavyne
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-alphavyne}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alphavyne -d alphavyne"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  backend:
+    build: ./backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/alphavyne
+      DB_USER: alphavyne
+      DB_PASSWORD: ${DB_PASSWORD:-alphavyne}
+      DEMO_DATA: ${DEMO_DATA:-true}
+      # Sign-in: empty BOOTSTRAP_ADMIN_PASSWORD = a random one is generated and printed once in the backend log (user: admin).
+      # Empty JWT_SECRET = random key per start (sessions end on restart). With DEMO_DATA=true, demo users fin.user / viewer exist.
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      CORS_ORIGINS: http://localhost:5173
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8080
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:5173:8080"
+
+volumes:
+  pgdata:
