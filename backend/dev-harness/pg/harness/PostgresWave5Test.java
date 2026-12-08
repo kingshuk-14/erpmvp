@@ -121,7 +121,7 @@ class PostgresWave5Test {
         step("country data fields are validated, stored as nested JSON and found again through the JSONB filters", () -> {
             tx(() -> e.refs.create("hcm", "COUNTRY_FIELD", new ReferenceService.Change("ZZ-REG", true, Map.of("country", "ZZ", "key", "REG_NO", "label", "Registration number (pg demo)", "required", true, "pattern", "[A-Z]{3}[0-9]{4}", "confidential", true)), user));
             assertThrows(PlatformException.Invalid.class, () -> tx(() -> e.create("hcm", "EMPLOYEE", ErpEnv.m("name", "Bad (pg)", "companyCode", "1000", "costCentre", "CC-OPS", "position", "Staff", "employmentType", "PERMANENT", "joiningDate", "2025-01-01", "workCountry", "ZZ", "countryData", "REG_NO=abc"), null)), "format");
-            Doc d = tx(() -> e.create("hcm", "EMPLOYEE", ErpEnv.m("name", "Zoe (pg)", "companyCode", "1000", "costCentre", "CC-OPS", "position", "Staff", "employmentType", "PERMANENT", "joiningDate", "2025-01-01", "workCountry", "ZZ", "countryData", "REG_NO=ABC1234", "userName", "pgzoe"), null));
+            Doc d = tx(() -> e.create("hcm", "EMPLOYEE", ErpEnv.m("name", "Zoe (pg)", "companyCode", "1000", "costCentre", "CC-OPS", "position", "Staff", "employmentType", "PERMANENT", "joiningDate", "2025-01-01", "workCountry", "ZZ", "grade", "G2", "countryData", "REG_NO=ABC1234", "userName", "pgzoe"), null));
             emp[0] = d.number();
             Doc back = e.engine.get("hcm", "EMPLOYEE", d.number(), user);
             assertEquals("ABC1234", ((Map<?, ?>) back.data().get("countryAttributes")).get("REG_NO"));
@@ -191,7 +191,7 @@ class PostgresWave5Test {
             assertThrows(PlatformException.Conflict.class, () -> tx(() -> e.act("hcm", "PAYRUN", run.number(), "calculate", user)), "no engine installed");
             tx(() -> e.refs.create("hcm", "PAY_RULESET", new ReferenceService.Change("ZZ-2", true, Map.of("name", "Signed shell (pg test)", "country", "ZZ", "version", "1", "effectiveFrom", "2026-01-01", "kind", "STATUTORY", "signedOffBy", "Test Professional", "signedOffOn", "2026-10-01")), user));
             com.alphaxine.alphavyne.hcm.api.PayrollEngine engine = req -> List.of(new com.alphaxine.alphavyne.hcm.api.PayrollEngine.ResultLine("EE-1", "CC-OPS", "GROSS", 100_000L), new com.alphaxine.alphavyne.hcm.api.PayrollEngine.ResultLine("EE-2", "CC-OPS", "GROSS", 50_000L));
-            var svc = new com.alphaxine.alphavyne.hcm.internal.service.PayrollService(e.hcmCore, List.of(engine), posting);
+            var svc = new com.alphaxine.alphavyne.hcm.internal.service.PayrollService(e.hcmCore, List.of(engine), posting, "dev");
             Doc calc = tx(() -> svc.act(e.engine.get("hcm", "PAYRUN", run.number(), user), "calculate", Map.of(), user));
             Doc appr = tx(() -> svc.act(calc, "approve", Map.of(), approver));
             Doc posted = tx(() -> svc.act(appr, "post", Map.of(), approver));

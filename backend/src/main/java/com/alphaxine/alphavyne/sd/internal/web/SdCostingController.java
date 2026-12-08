@@ -24,8 +24,10 @@ public class SdCostingController {
 
     @GetMapping("")
     @RequirePermission(SdCostingPermissions.COSTING_READ)
-    public Map<String, Object> suggest(@RequestParam("material") String material, @RequestParam(name = "customer", required = false) String customer, @RequestParam(name = "qty", required = false) String qty) {
-        return costing.suggest(material, customer, qty, null);
+    public Map<String, Object> suggest(@RequestParam("material") String material, @RequestParam(name = "customer", required = false) String customer, @RequestParam(name = "qty", required = false) String qty,
+                                       @RequestParam(name = "grade", required = false) String grade, @RequestParam(name = "company", required = false) String company) {
+        if (company != null && !company.isBlank() && !CurrentUser.require().canAccess(com.alphaxine.alphavyne.platform.security.Principal.SCOPE_COMPANY_CODE, company)) throw new com.alphaxine.alphavyne.platform.common.PlatformException.Forbidden("You have no access to company code " + company + ".");
+        return costing.suggest(material, customer, qty, null, grade, company == null || company.isBlank() ? null : company);
     }
 
     /** Prices one line of a draft quotation from the suggestion. Needs both the costing permission (it reads cost and margin) and the right to edit quotations. */

@@ -139,6 +139,35 @@ public class SubledgerService {
         return new Clearing(cid, company, first.subledger(), first.partnerId(), "MANUAL", note == null ? "" : note.trim(), now(), user);
     }
 
+    /** What an item looked like before a clearing: used to take the clearing back exactly. */
+    public record Restore(long itemId, long residualTxn, long residualLocal) {}
+
+    /**
+     * Takes a clearing back (WP-02 unapply): every listed item must still be CLEARED by exactly this clearing; each is reopened with the residual it had before. The clearing row stays
+     * as history and the take-back is audited. Refuses (nothing changed) if any item was cleared again or reopened since, or a residual is not a valid open state.
+     */
+    @Transactional
+    public void restoreClearing(String company, long clearingId, List<Restore> before, String reason, String user) {
+        ledgerService.requireCompany(company);
+        if (before == null || before.size() < 2) throw new LedgerException("Nothing to restore.");
+        if (reason == null || reason.isBlank()) throw new LedgerException("A reason is required to take a clearing back.");
+        List<Long> sorted = new ArrayList<>(before.stream().map(Restore::itemId).distinct().sorted().toList());
+        List<OpenItem> locked = items.lockItems(company, sorted);
+        if (locked.size() != sorted.size()) throw new LedgerException("One or more items of clearing " + clearingId + " do not exist in company code " + company + ".");
+        List<String> errors = new ArrayList<>();
+        for (OpenItem i : locked) {
+            if (i.open() || i.clearingId() == null || i.clearingId() != clearingId) errors.add("Item " + i.id() + " is not cleared by clearing " + clearingId + " any more (it was changed since); the clearing cannot be taken back.");
+        }
+        for (Restore r : before) {
+            OpenItem i = locked.stream().filter(x -> x.id() == r.itemId()).findFirst().orElse(null);
+            if (i != null && (r.residualTxn() == 0 || Long.signum(r.residualTxn()) != Long.signum(i.amountTxn()) || Math.abs(r.residualTxn()) > Math.abs(i.amountTxn())))
+                errors.add("Item " + i.id() + ": the recorded residual " + r.residualTxn() + " is not valid for an item of " + i.amountTxn() + ".");
+        }
+        if (!errors.isEmpty()) throw new LedgerException(errors.stream().distinct().toList());
+        for (Restore r : before) items.updateItem(r.itemId(), r.residualTxn(), r.residualLocal(), "OPEN", null);
+        ledgerService.audit(user, "CLEARING_REVERSED", company + ": clearing " + clearingId + " taken back (items " + sorted + "): " + reason.trim());
+    }
+
     /**
      * Books the realised exchange difference of a clearing. fxDiff is the local value left on the sub-ledger account by the cleared part
      * (AR: debit side, AP: credit side). AR: a positive remainder is a loss; AP: a positive remainder is a gain.

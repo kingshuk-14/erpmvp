@@ -58,12 +58,14 @@ public class FiDocTypes implements DocTypeProvider {
                 .field(new Field("postingDate", "Posting date", Type.DATE, true)).date("postingDate")
                 .transition(new Transition("post", "Post", List.of("DRAFT"), "POSTED", DEPRECIATE)).build();
         DocType pay = DocType.of(MODULE, PAYRUN, "Payment run").prefix("PY")
-                .statuses("DRAFT", "PROPOSED", "POSTED", "CANCELLED").editable("DRAFT")
+                .statuses("DRAFT", "PROPOSED", "POSTED", "CANCELLED", "REVERSED").editable("DRAFT")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("dueUntil", "Pay everything due up to (date)", Type.DATE, true))
                 .field(new Field("postingDate", "Payment date", Type.DATE, true)).field(new Field("vendor", "Only this vendor (blank = all)", Type.PARTNER, false)).date("postingDate")
                 .transition(new Transition("propose", "Propose payments", List.of("DRAFT"), "PROPOSED", PAYRUN_PROPOSE))
                 .transition(new Transition("exclude", "Exclude a vendor", List.of("PROPOSED"), "PROPOSED", PAYRUN_PROPOSE, false, List.of(new Field("vendor", "Vendor", Type.PARTNER, true))))
                 .transition(new Transition("post", "Post payments and clear invoices", List.of("PROPOSED"), "POSTED", PAYRUN_POST, true))
+                .transition(new Transition("reverse", "Reverse the posted run (payments, clearing and withholding)", List.of("POSTED"), "REVERSED", FiTds.P_PAYRUN_REVERSE, false,
+                        List.of(new Field("reason", "Reason (required)", Type.TEXT, true))))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT", "PROPOSED"), "CANCELLED", PAYRUN_PROPOSE)).build();
         DocType rec = DocType.of(MODULE, CUSTRECEIPT, "Customer receipt (cash application)").prefix("CR").statuses("DRAFT", "POSTED", "CANCELLED").editable("DRAFT")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("customer", "Customer", Type.PARTNER, true))
@@ -74,6 +76,8 @@ public class FiDocTypes implements DocTypeProvider {
                 .transition(new Transition("apply", "Apply to invoices", List.of("POSTED"), "POSTED", CUSTRECEIPT_APPLY, false,
                         List.of(new Field("documents", "FI document numbers to clear (comma separated; blank = oldest invoices first)", Type.TEXT, false))))
                 .transition(new Transition("autoapply", "Apply automatically (policy permitting)", List.of("POSTED"), "POSTED", CUSTRECEIPT_APPLY))
+                .transition(new Transition("unapply", "Reverse the last TDS application", List.of("POSTED"), "POSTED", FiTds.P_UNAPPLY, false,
+                        List.of(new Field("reason", "Reason (required)", Type.TEXT, true))))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT"), "CANCELLED", CUSTRECEIPT_POST)).build();
         DocType dun = DocType.of(MODULE, DUNNINGRUN, "Dunning run (proposal)").prefix("DN").statuses("DRAFT", "PROPOSED", "ISSUED", "CANCELLED").editable("DRAFT")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(Field.ref("procedure", "Dunning procedure", true, DUNNING_PROCEDURE))
@@ -123,6 +127,7 @@ public class FiDocTypes implements DocTypeProvider {
         List<DocType> all = new java.util.ArrayList<>(List.of(asset, run, pay, rec, dun, bank, vs, jv, close));
         all.addAll(FiExtTypes.docTypes());
         all.addAll(FiTaxTypes.docTypes());
+        all.addAll(FiTdsTypes.docTypes());
         return all;
     }
 
@@ -130,6 +135,7 @@ public class FiDocTypes implements DocTypeProvider {
     public List<RefKind> refKinds() {
         List<RefKind> all = new java.util.ArrayList<>(FiExtTypes.refKinds());
         all.addAll(FiTaxTypes.refKinds());
+        all.addAll(FiTdsTypes.refKinds());
         all.addAll(coreRefKinds());
         return all;
     }

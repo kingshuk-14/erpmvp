@@ -34,4 +34,7 @@ public interface SecurityStore {
     List<String> passwordHistory(String userId, int limit);
 
     void addPasswordHistory(String userId, String hash, Instant at);
+
+    /** When the current password was set (the newest history entry); empty for accounts that predate the history table. */
+    Optional<Instant> lastPasswordChange(String userId);
 }

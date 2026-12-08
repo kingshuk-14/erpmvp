@@ -2,18 +2,22 @@
 # VALIDATED ONLY WITH `docker compose config` (syntax and interpolation). The stack itself was never started: no Docker daemon, and the back end
 # has never run under real Spring (see docs/STATUS.md). Nothing here calls a cloud service; the AI provider stays default-deny.
 #
-#   export DB_PASSWORD=... JWT_SECRET=$(openssl rand -hex 32) MFA_ENCRYPTION_KEY=$(openssl rand -hex 32) BOOTSTRAP_ADMIN_PASSWORD=...
+#   export DB_ADMIN_PASSWORD=$(openssl rand -hex 16) DB_MIGRATE_PASSWORD=$(openssl rand -hex 16) DB_PASSWORD=$(openssl rand -hex 16)   # three different database users (WP-12)
+#   export JWT_SECRET=$(openssl rand -hex 32) MFA_ENCRYPTION_KEY=$(openssl rand -hex 32) BOOTSTRAP_ADMIN_PASSWORD=...
 #   export MINIO_ROOT_USER=avb-minio MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
 #   docker compose -f docker-compose.onprem.yml up --build -d                  # local logins (+ mandatory MFA), no Keycloak
 #   AUTH_MODE=oidc OIDC_ISSUER=http://keycloak:8080/realms/alphavyne \
 #   docker compose -f docker-compose.onprem.yml --profile sso up --build -d    # + Keycloak realm "alphavyne" (see docs/DEPLOYMENT.md)
 #
 # Build the images on a connected machine, then `docker save` / `docker load` them into the isolated network (pull minio, mc, keycloak, pgvector too).
+# Database users: alphavyne (bootstrap admin, used only by the image's init scripts and the health check), alphavyne_migrator (DDL, only the one-shot
+# "migrate" service) and alphavyne_app (DML only, the back end). The back end refuses to start as a user that can run DDL (app.DbRoleGuard).
+# This file never sets the "dev" profile: the start-up safety checks (secrets, migration user, replicas vs local auth) are always on.
 # Secrets come from the environment (or an .env file kept out of git); none is stored in this file or in an image.
 x-backend-env: &backend-env
   DB_URL: jdbc:postgresql://db:5432/alphavyne
-  DB_USER: alphavyne
-  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+  DB_USER: ${DB_APP_USER:-alphavyne_app}
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD (the runtime database user's password)}
   AUTH_MODE: ${AUTH_MODE:-local}
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (>= 32 characters)}
   MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?set MFA_ENCRYPTION_KEY (>= 32 characters)}
@@ -25,8 +29,10 @@ x-backend-env: &backend-env
   CONFIG_TRANSPORT_KEY: ${CONFIG_TRANSPORT_KEY:-}
   CONFIG_FOUR_EYES: ${CONFIG_FOUR_EYES:-true}
   DEMO_DATA: "false"
-  CORS_ORIGINS: ${PUBLIC_URL:-http://localhost:5173}
-  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-json-logs}
+  CORS_ORIGINS: ""                   # same origin through the front-end proxy: no CORS is configured anywhere
+  SPRING_PROFILES_ACTIVE: json-logs  # never "dev" here
+  APP_REPLICAS: "1"                  # this compose file runs ONE back end; local accounts are refused above 1 (use OIDC and Kubernetes to scale)
+  INTERNET_FACING: ${INTERNET_FACING:-false}   # true makes the back end refuse local accounts
   STORAGE_BACKEND: s3
   STORAGE_S3_BUCKET: ${MINIO_BUCKET:-alphavyne}
   STORAGE_S3_ENDPOINT: http://minio:9000
@@ -42,10 +48,13 @@ services:
     environment:
       POSTGRES_DB: alphavyne
       POSTGRES_USER: alphavyne
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?set DB_ADMIN_PASSWORD (bootstrap admin; the application never uses it)}
+      DB_MIGRATE_PASSWORD: ${DB_MIGRATE_PASSWORD:?set DB_MIGRATE_PASSWORD}
+      DB_APP_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./deploy/postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql.inc:ro   # run by 02-roles.sh (the .inc suffix keeps the entrypoint from running it twice)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U alphavyne -d alphavyne"]
       interval: 5s
@@ -88,6 +97,8 @@ services:
     build: ./backend
     environment:
       <<: *backend-env
+      DB_USER: ${DB_MIGRATE_USER:-alphavyne_migrator}     # the only DDL-capable account the application stack uses
+      DB_PASSWORD: ${DB_MIGRATE_PASSWORD:?set DB_MIGRATE_PASSWORD}
       MIGRATIONS_MODE: only
       JOBS_ENABLED: "false"
     depends_on:
@@ -119,6 +130,7 @@ services:
     build: ./frontend
     environment:
       BACKEND_URL: http://backend:8080
+      IDP_ORIGIN: ${IDP_ORIGIN:-}      # OIDC provider ORIGIN for the CSP (e.g. https://login.example.com); empty for local logins
     depends_on:
       backend:
         condition: service_healthy

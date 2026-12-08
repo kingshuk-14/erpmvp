@@ -28,6 +28,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             {{- include "avb.backendEnv" . | nindent 12 }}
+            {{- include "avb.dbEnvMigrate" . | nindent 12 }}
             - { name: MIGRATIONS_MODE, value: only }        # migrate, then exit 0
             - { name: JOBS_ENABLED, value: "false" }
             - { name: MANAGEMENT_PORT, value: "8081" }

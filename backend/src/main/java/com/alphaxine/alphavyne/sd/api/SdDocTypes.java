@@ -36,6 +36,7 @@ public class SdDocTypes implements DocTypeProvider {
                 .field(new Field("opportunity", "CRM opportunity", Type.TEXT, false)).field(new Field("paymentTerms", "Payment terms (text)", Type.TEXT, false)).field(new Field("note", "Note", Type.TEXT, false))
                 .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, true))
                 .line(new Field("unitPrice", "Unit price (blank = priced from conditions)", Type.MONEY, false))
+                .line(new Field("grade", "Grade (an hourly service line: quote costing uses the cost rate of this grade instead of the cost of goods; the quantity is hours)", Type.TEXT, false))
                 .partner("customer", "CUSTOMER")
                 .transition(new Transition("send", "Mark as sent", List.of("DRAFT"), "SENT", P_QUO_SEND)).transition(new Transition("accept", "Customer accepted", List.of("SENT"), "ACCEPTED", P_QUO_ACCEPT))
                 .transition(new Transition("reject", "Customer rejected", List.of("SENT"), "REJECTED", P_QUO_ACCEPT, false, List.of(new Field("reason", "Reason", Type.TEXT, true))))

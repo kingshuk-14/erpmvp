@@ -87,9 +87,9 @@ await step('with a code and two rules entered as configuration the preview adds 
   const t = await text(page.locator('.content'));
   expect(t.includes('1 tax code(s), 2 tax rule(s)'), t.slice(0, 400));
 });
-await step('a tax service request is recorded as NOT_TRANSMITTED and listed; the page offers no way to claim it was sent', async () => {
+await step('a tax service request is recorded as NOT_CONFIGURED (A-17) and listed; the page offers no way to claim it was sent', async () => {
   const r = must(await api('/api/finance/docs/TAXREQ', 'POST', { header: { providerKind: 'EINVOICE', operation: 'SUBMIT', companyCode: '1000', relatedKind: 'SD_BILLING', relatedNumber: 'BL-E2E', delivery: 'SENT' }, lines: [] }), 'taxreq');
-  expect(r.data.delivery === 'NOT_TRANSMITTED', 'delivery is set by the system: ' + JSON.stringify(r.data));
+  expect(r.data.delivery === 'NOT_CONFIGURED' && /A-17/.test(r.data.result) && !/\[reference /.test(r.data.result), 'delivery is set by the system: ' + JSON.stringify(r.data));
   await go('/finance/docs/taxreq');
   await page.getByText(r.number).first().waitFor();
 });

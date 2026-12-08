@@ -4,7 +4,7 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/alphavyne}
     username: ${DB_USER:alphavyne}
-    password: ${DB_PASSWORD:alphavyne}
+    password: ${DB_PASSWORD:}
   flyway:
     enabled: false          # migrations are run per module by app.DatabaseMigrations (one history table per schema)
   jackson:
@@ -59,16 +59,20 @@ management:
         http.server.requests: true
 
 alphavyne:
+  nav:
+    hidden: ${NAV_HIDDEN:/hcm/careersite,/hcm/outbound}   # WP-16: launcher tiles and module routes hidden because the feature will not exist in the pilot (presentation only)
+  module:
+    parked: ${MODULE_PARKED:ewm,tm,pp,qm,pm,plm,wm}   # WP-16: modules outside the pilot get a banner "Not part of your pilot"; presentation only, empty = none
   auth:
     mode: ${AUTH_MODE:local}                          # local = built-in login (dev / small installs); oidc = external IdP (Keycloak etc.)
-    jwt-secret: ${JWT_SECRET:}                        # local mode: >= 32 chars; empty = random key per start
+    jwt-secret: ${JWT_SECRET:}                        # >= 32 chars, or a secret reference (env:, file:, aws-sm: ...). Mandatory outside the dev profile (WP-12); empty = random key per start in dev only
     token-ttl-minutes: ${TOKEN_TTL_MINUTES:480}
     bootstrap-admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}   # empty = generate one and log it once
     password-min-length: ${PASSWORD_MIN_LENGTH:12}
     max-failed-attempts: ${MAX_FAILED_ATTEMPTS:5}
     lock-minutes: ${LOCK_MINUTES:15}
     mfa:
-      encryption-key: ${MFA_ENCRYPTION_KEY:}            # >= 32 chars: AES-256-GCM key for TOTP seeds at rest (empty = derived from JWT_SECRET, with a warning; see IamConfig)
+      encryption-key: ${MFA_ENCRYPTION_KEY:}            # >= 32 chars (or a secret reference): AES-256-GCM key for TOTP seeds at rest. Mandatory outside the dev profile (WP-12); dev only: derived from JWT_SECRET or random, with a warning
     oidc:
       issuer: ${OIDC_ISSUER:}
       jwks-uri: ${OIDC_JWKS_URI:}
@@ -82,6 +86,13 @@ alphavyne:
   config:
     four-eyes: ${CONFIG_FOUR_EYES:false}              # activator must differ from the draft's author
     transport-key: ${CONFIG_TRANSPORT_KEY:}           # >= 32 chars; enables signed export/import
+  deploy:
+    replicas: ${APP_REPLICAS:1}                       # number of backend replicas this deployment runs (Helm sets it). Local accounts are refused above 1 outside dev (WP-12)
+    internet-facing: ${INTERNET_FACING:false}         # true = reachable from the internet; local accounts are refused outside dev (WP-12)
+  ai:
+    egress:
+      override-data-classes: ${AI_EGRESS_OVERRIDE_DATA_CLASSES:}    # EMPTY (default): only BUSINESS_DATA may leave, to one provider. PERSONAL_DATA / FINANCIAL_DATA only by naming them here; logged at start-up and on every use (WP-12, A-62)
+      private-http-hosts: ${AI_EGRESS_PRIVATE_HTTP_HOSTS:localhost}  # host names (comma list) accepted for a plain http:// AI endpoint besides loopback/private IP literals
   initial-fiscal-year: ${INITIAL_FISCAL_YEAR:2026}
   demo-data: ${DEMO_DATA:false}
   cors:
@@ -90,7 +101,10 @@ alphavyne:
     mode: ${MIGRATIONS_MODE:on-start}                 # on-start | skip | only (see app.DatabaseMigrations)
   jobs:
     enabled: ${JOBS_ENABLED:true}                     # background jobs run on one replica at a time (PostgreSQL advisory lock)
-    names: ${JOBS_NAMES:outbox-dispatch}              # opt in: src-risk-refresh, src-scorecards, mm-reorder
+    names: ${JOBS_NAMES:outbox-dispatch}              # ONLY outbox-dispatch is on for the pilot; src-risk-refresh, src-scorecards and mm-reorder stay off (WP-12, A-244)
+    mm-reorder:                                       # if mm-reorder is ever enabled its service principal is scoped to ONE plant and ONE company code (unset = refuses to schedule or run)
+      plant: ${MM_REORDER_PLANT:}
+      company-code: ${MM_REORDER_COMPANY_CODE:}
   http:
     timeout-seconds: ${HTTP_TIMEOUT_SECONDS:15}       # outbound calls of the storage and secret adapters
   secrets:

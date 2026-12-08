@@ -17,6 +17,8 @@ export function RefEditor({ module, kind, kinds }) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({});
   if (!k) return null;
+  // WP-11: `demo` is set by the demo seed only; it is shown as a DEMO badge and is not edited by hand
+  const shown = k.fields.filter((f) => f.name !== 'demo');
   const fieldsAsType = { fields: k.fields, lineFields: [] };
   const begin = (row) => {
     setEditing(row ? row.number : '');
@@ -36,10 +38,10 @@ export function RefEditor({ module, kind, kinds }) {
       <Feedback state={st} />
       <Async q={q}>{(rows) => rows.length === 0 ? <Empty>No records yet.</Empty> : (
         <table className="tbl compact" aria-label={`${k.label} records`}>
-          <thead><tr><th>Code</th>{k.fields.map((f) => <th key={f.name}>{f.label.replace(/\s*\(.*\)/, '')}</th>)}<th>Status</th><th /></tr></thead>
+          <thead><tr><th>Code</th>{shown.map((f) => <th key={f.name}>{f.label.replace(/\s*\(.*\)/, '')}</th>)}<th>Status</th><th /></tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.number}><td className="mono">{r.number}</td>{k.fields.map((f) => <td key={f.name}>{String(r.data[f.name] ?? '')}</td>)}
-              <td><Badge tone={r.status === 'ACTIVE' ? 'green' : 'gray'}>{r.status}</Badge></td>
+            <tr key={r.number}><td className="mono">{r.number}</td>{shown.map((f) => <td key={f.name}>{String(r.data[f.name] ?? '')}</td>)}
+              <td><Badge tone={r.status === 'ACTIVE' ? 'green' : 'gray'}>{r.status}</Badge>{r.data.demo === true && <> <Badge tone="orange" title="Demo record: excluded from statutory reports">DEMO</Badge></>}</td>
               <td className="r">{k.canUpdate && <><button className="btn ghost" onClick={() => begin(r)}>Edit</button><button className="btn ghost" onClick={() => toggle(r)}>{r.status === 'ACTIVE' ? 'Switch off' : 'Switch on'}</button></>}</td></tr>
           ))}</tbody>
         </table>
@@ -47,7 +49,7 @@ export function RefEditor({ module, kind, kinds }) {
       {editing !== null && (
         <form onSubmit={save} className="form-grid" aria-label={`${k.label} form`}>
           <label>Code *<input value={code} disabled={!!editing} onChange={(e) => setCode(e.target.value.toUpperCase())} /></label>
-          {k.fields.map((f) => <label key={f.name}>{f.label}{f.required ? ' *' : ''}<FieldInput field={f} value={form[f.name] ?? ''} onChange={(v) => setForm({ ...form, [f.name]: v })} moduleId={module} /></label>)}
+          {shown.map((f) => <label key={f.name}>{f.label}{f.required ? ' *' : ''}<FieldInput field={f} value={form[f.name] ?? ''} onChange={(v) => setForm({ ...form, [f.name]: v })} moduleId={module} /></label>)}
           <div className="self-end"><button className="btn primary" disabled={st.busy}>Save</button> <button type="button" className="btn ghost" onClick={() => setEditing(null)}>Cancel</button></div>
         </form>
       )}

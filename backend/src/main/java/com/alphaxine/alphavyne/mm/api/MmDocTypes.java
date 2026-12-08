@@ -16,6 +16,7 @@ public class MmDocTypes implements DocTypeProvider {
     public static final String MATPLANT = "MATPLANT", PR = "PR", PO = "PO", GR = "GR", IV = "IV", MOVE = "MOVE", VALUATION_CLASS = "VALUATION_CLASS", RESV = "RESV", STO = "STO";
     public static final String[] PRICE_CONTROL = {"MOVING_AVERAGE", "STANDARD", "FIFO"};
     public static final String[] TRACKING = {"NONE", "BATCH", "SERIAL"};
+    public static final String[] LINE_KINDS = {"GOODS", "SERVICE"};
     public static final String[] COST_OBJECTS = {"COST_CENTER", "PROJECT", "PRODUCTION_ORDER", "MAINTENANCE_ORDER"};
     public static final String[] MOVEMENTS = {"ISSUE_COST_OBJECT", "STOCK_ADJUSTMENT", "TRANSFER_SLOC", "INITIAL_STOCK"};
     public static final String P_PR_APPROVE = "mm.pr.approve", P_PR_CANCEL = "mm.pr.cancel", P_PO_RELEASE = "mm.po.release", P_PO_CANCEL = "mm.po.cancel", P_GR_POST = "mm.gr.post",
@@ -43,6 +44,8 @@ public class MmDocTypes implements DocTypeProvider {
                 .field(new Field("paymentTerms", "Payment terms (text)", Type.TEXT, false)).field(Field.doc("requisition", "Purchase requisition", false, PR)).field(new Field("note", "Note", Type.TEXT, false))
                 .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, true))
                 .line(new Field("unitPrice", "Unit price", Type.MONEY, true)).line(new Field("deliveryDate", "Delivery date", Type.DATE, false)).line(new Field("contract", "Contract (sourcing)", Type.TEXT, false))
+                .line(Field.enumOf("lineKind", "Line kind (blank = GOODS; SERVICE needs a cost object and configuration mm.service_accrual_enabled)", false, LINE_KINDS)).line(new Field("serviceType", "Service type (account determination key, SERVICE lines)", Type.TEXT, false))
+                .line(Field.enumOf("costObjectType", "Cost object type (SERVICE lines)", false, COST_OBJECTS)).line(new Field("costObject", "Cost object: cost centre, project or order (SERVICE lines)", Type.TEXT, false)).line(new Field("wbs", "WBS element (project cost object)", Type.TEXT, false))
                 .partner("vendor", "VENDOR")
                 .transition(new Transition("release", "Release", List.of("DRAFT"), "RELEASED", P_PO_RELEASE, true))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT", "RELEASED"), "CANCELLED", P_PO_CANCEL)).build();

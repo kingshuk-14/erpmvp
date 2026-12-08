@@ -37,3 +37,9 @@ Read this before promising anything to the pilot team. "Verified" means executed
 ## Security
 - Pen test, dependency scan on the real build and a third-party review have not been done. Compliance notes are in `docs/compliance/`.
 - OIDC integration is untested against a live identity provider.
+
+## What the screens now say (wave 8, WP-16)
+- Modules EWM, TM, PP, QM, PM, PLM and WM show "Not part of your pilot - schema retained, no support". The list is the setting `MODULE_PARKED`; removing a module from it removes its banner (presentation only; the module's endpoints are not disabled).
+- An amber state (Not configured, No adapter installed, Not transmitted) always shows its reason and the approval that is missing. E-invoice and e-way bill requests are recorded only; no reference number is ever produced.
+- Pay runs cannot be created outside the development profile while only the placeholder payroll engine exists (A-606).
+- Career sites and Outbound requests are hidden from the HCM menu (`NAV_HIDDEN`); the supplier portal tile is still shown (A-741).

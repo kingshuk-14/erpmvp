@@ -5,6 +5,8 @@ public final class BusinessEvents {
     private BusinessEvents() {}
 
     public static final String GR_FOR_PO = "GR_FOR_PO";
+    /** Service receipt against a purchase order: expense by service type, GR/IR accrual (WP-05). */
+    public static final String GR_SERVICE = "GR_SERVICE";
     public static final String INVOICE_RECEIPT = "INVOICE_RECEIPT";
     public static final String SALES_BILLING = "SALES_BILLING";
     public static final String VENDOR_PAYMENT = "VENDOR_PAYMENT";

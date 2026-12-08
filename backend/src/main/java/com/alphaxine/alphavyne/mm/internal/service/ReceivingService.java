@@ -40,8 +40,15 @@ public class ReceivingService {
     private final ConfigApi config;
     private final InspectionApi inspection;
     private final QualityReceipt quality;
+    private final ServiceAccrual accrual;
 
     public ReceivingService(RecordStores stores, PostingApi posting, DocumentLinks links, StockService stock, PurchaseRules purchases, ConfigApi config, InspectionApi inspection, QualityReceipt quality) {
+        this(stores, posting, links, stock, purchases, config, inspection, quality, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReceivingService(RecordStores stores, PostingApi posting, DocumentLinks links, StockService stock, PurchaseRules purchases, ConfigApi config, InspectionApi inspection, QualityReceipt quality, ServiceAccrual accrual) {
+        this.accrual = accrual;
         this.stores = stores;
         this.posting = posting;
         this.links = links;
@@ -114,10 +121,18 @@ public class ReceivingService {
         Map<String, long[]> std = new LinkedHashMap<>();   // class -> {std value, order value}
         Map<String, Long> avg = new LinkedHashMap<>();
         List<Map<String, Object>> lines = new ArrayList<>();
+        List<Map<String, Map<String, Object>>> services = new ArrayList<>();
         for (Map<String, Object> l : Data.lines(gr.data())) {
             Map<String, Object> pl = poLines.get(Data.lng(l, "poLine"));
             long qty = Qty.milli(l, "qty"), orderValue = Qty.value(qty, Data.lng(pl, "unitPrice"));
             String material = Data.str(pl, "material");
+            if (ServiceAccrual.isService(pl)) {   // WP-05: no stock; expense against GR/IR and an actual on the cost object, below
+                if (accrual == null) throw new PlatformException.Conflict("Service lines cannot be received here (service accrual is not available).");
+                l.put("lineKind", ServiceAccrual.SERVICE); l.put("orderValue", orderValue); l.put("serviceType", ServiceAccrual.serviceType(pl)); l.put("costObjectType", Data.str(pl, "costObjectType")); l.put("costObject", Data.str(pl, "costObject"));
+                services.add(Map.of("receipt", l, "order", pl));
+                lines.add(l);
+                continue;
+            }
             boolean inspect = quality.inspect(inspection, material, plant);
             String into = inspect ? quality.qualitySloc() : sloc;
             StockService.Moved mv = stock.receive(material, plant, into, qty, orderValue, gr.number(), by.username(), Tracking.Track.of(l));
@@ -156,6 +171,7 @@ public class ReceivingService {
                     "Goods receipt " + gr.number() + " for " + poNo + " (standard price)", Data.str(gr.data(), "deliveryNote"), Map.of(), items, follows, by.username()));
             data.put("fiDocumentStd", r.documentId()); data.put("fiNumberStd", r.documentNumber());
         }
+        if (!services.isEmpty()) data.putAll(accrual.receive(gr, poNo, gr.currency() == null ? Data.str(po.data(), "currency") : gr.currency(), date, services, by));
         purchases.updateOrder(poNo, by.username(), pls -> {
             for (Map<String, Object> l : Data.lines(gr.data())) for (Map<String, Object> pl : pls) if (Data.lng(pl, "lineNo") == Data.lng(l, "poLine")) pl.put("receivedMilli", Data.lng(pl, "receivedMilli") + Qty.milli(l, "qty"));
             return pls;
@@ -176,6 +192,7 @@ public class ReceivingService {
             if (Data.lng(pl, "receivedMilli") - qty < Data.lng(pl, "invoicedMilli")) errors.add("PO line " + Data.lng(l, "poLine") + " is already invoiced for " + Qty.text(Data.lng(pl, "invoicedMilli")) + "; cancel the invoice before reversing the receipt.");
         }
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
+        if (Data.lines(gr.data()).stream().anyMatch(ServiceAccrual::isService)) throw new PlatformException.Invalid("Goods receipt " + gr.number() + " contains a service receipt, which booked actual cost to a cost object and is not reversed here (approval A-765). Correct it with a credit note from the vendor and a manual cost correction.");
         String plant = Data.str(gr.data(), "plant"), sloc = Data.str(gr.data(), "storageLocation");
         List<String> open = quality.openLots(gr);
         if (!open.isEmpty()) throw new PlatformException.Invalid("Goods receipt " + gr.number() + " is still in quality inspection (lot " + String.join(", ", open) + "); take the usage decision before reversing it.");

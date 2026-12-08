@@ -12,7 +12,13 @@ public interface QuoteCostingProvider {
     /** One past sale line: quantity in milli-units, unit price and cost of goods in minor units. */
     record Sale(String customer, String order, long qtyMilli, long unitPrice, long unitCost) {}
 
-    record Request(String material, String customer, long qtyMilli, String currency, long minMarginBp) {}
+    /**
+     * @param grade a labour line priced per hour of an employee grade (blank = a goods line); @param gradeUnitCost the cost rate per hour of that grade today in minor units (0 for a goods line). With a grade, the
+     *              history carries the grade cost rate of the day of each past sale as its unit cost and the provider takes the cost input from {@code gradeUnitCost} instead of the cost of goods (WP-04).
+     */
+    record Request(String material, String customer, long qtyMilli, String currency, long minMarginBp, String grade, long gradeUnitCost) {
+        public Request(String material, String customer, long qtyMilli, String currency, long minMarginBp) { this(material, customer, qtyMilli, currency, minMarginBp, null, 0L); }
+    }
 
     record Suggestion(String provider, String status, long suggestedUnitPrice, long lowUnitPrice, long highUnitPrice, long unitCost, long expectedMarginBp, String basis, String confidence, int samples, List<String> notes) {}
 

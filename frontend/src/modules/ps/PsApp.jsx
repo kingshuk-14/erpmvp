@@ -9,6 +9,8 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { ps } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
 import { NetworkImport, Resources, networkExtras } from './Network.jsx';
+import { WipReport } from './Wip.jsx';
+import { LABOUR_STATUS, hasUnrated, hoursText, statusCounts } from './labour.js';
 
 const NAV = [
   ['/ps/portfolio', 'Portfolio', 'ps.portfolio.read'],
@@ -20,6 +22,7 @@ const NAV = [
   ['/ps/psnetwork', 'Activity networks', 'ps.psnetwork.read'],
   ['/ps/network-import', 'Import schedule', 'ps.network.exchange'],
   ['/ps/resources', 'Resource loading', 'ps.network.analyse'],
+  ['/ps/wip', 'Unbilled revenue (WIP)', 'ps.wip.read'],
   ['/ps/billplan', 'Billing plans', 'ps.billplan.read'],
   ['/ps/changeorder', 'Change orders', 'ps.changeorder.read'],
   ['/ps/gatereview', 'Stage-gate reviews', 'ps.gatereview.read'],
@@ -95,6 +98,44 @@ function EvmExtras({ doc }) {
           <table className="tbl compact" aria-label="Earned value"><thead><tr><th>WBS</th><th>Name</th><th className="r">BAC</th><th className="r">BCWS</th><th className="r">BCWP</th><th className="r">ACWP</th><th className="r">CV</th><th className="r">SV</th><th className="r">CPI</th><th className="r">SPI</th><th className="r">EAC</th><th className="r">ETC</th></tr></thead>
             <tbody>{[...r.rows, r.total].map((x) => <tr key={x.wbs}><td className="mono">{x.wbs}</td><td>{x.name}</td><td className="r num">{money(x.bac)}</td><td className="r num">{money(x.bcws)}</td><td className="r num">{money(x.bcwp)}</td><td className="r num">{money(x.acwp)}</td><td className="r num">{money(x.cv)}</td><td className="r num">{money(x.sv)}</td><td className="r num">{pct(x.cpi)}</td><td className="r num">{pct(x.spi)}</td><td className="r num">{x.eac == null ? '-' : money(x.eac)}</td><td className="r num">{x.etc == null ? '-' : money(x.etc)}</td></tr>)}</tbody></table>
           <p role="note">{r.assumption}</p>
+        </>
+      )}</Async>
+    </Card>
+  );
+}
+
+function LabourExtras({ doc }) {
+  const { can } = useAuth();
+  const [f, setF] = useState({ from: '', to: '' });
+  const [run, st] = useAction();
+  const [rev, setRev] = useState(0);
+  const q = useQuery(() => (can('ps.labourcost.read') ? ps.labourCost(doc.number, f) : Promise.resolve(null)), [doc.number, doc.version, f.from, f.to, rev]);
+  if (!can('ps.labourcost.read')) return null;
+  return (
+    <Card title="Labour cost (approved timesheet hours at grade cost rates)">
+      <div className="form-grid" role="group" aria-label="Labour cost period">
+        <label>From<input aria-label="Labour from" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} placeholder="YYYY-MM-DD" /></label>
+        <label>To<input aria-label="Labour to" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} placeholder="YYYY-MM-DD" /></label>
+      </div>
+      <Async q={q}>{(r) => !r ? null : (
+        <>
+          <p role="status" data-testid="labour-summary">{hoursText(r.totalHoursMilli)} hour(s) charged to this project: ready to book {money(r.bookableCost)}, already booked {money(r.bookedCost)}, valued at bill rate {money(r.bookableBillValue)}. {statusCounts(r.lines).map(([s, n]) => `${n} ${s}`).join(', ')}</p>
+          {hasUnrated(r) && <p role="alert" data-testid="labour-unrated">{hoursText(r.unratedHoursMilli)} hour(s) could not be costed (no grade or no cost rate on the work date). They are not in any figure above and are never costed at zero: fix the grade or add the rate under Admin Console, Controlling, Cost rates.</p>}
+          {r.lines.length === 0 ? <p>No approved timesheet hours name this project (the activity is the project number, optionally followed by /WBS element).</p> : (
+            <table className="tbl compact" aria-label="Labour lines"><thead><tr><th>Timesheet</th><th>Employee</th><th>Grade</th><th>Date</th><th>WBS</th><th className="r">Hours</th><th>Rate</th><th className="r">Cost</th><th>Status</th></tr></thead>
+              <tbody>{r.lines.map((x) => <tr key={x.key}><td className="mono">{x.timesheet}</td><td className="mono">{x.employee}</td><td>{x.grade || '-'}</td><td>{x.date}</td><td className="mono">{x.wbs || '-'}</td><td className="r num">{hoursText(x.hoursMilli)}</td><td className="mono">{x.rate || '-'}</td><td className="r num">{money(x.cost)}</td><td title={LABOUR_STATUS[x.status]}>{x.status}</td></tr>)}</tbody></table>
+          )}
+          <p role="note">{r.note}</p>
+          {can('ps.labourcost.book') && (
+            <>
+              <button className="btn" disabled={st.busy || !r.enabled || r.bookableCost === 0} title={r.enabled ? '' : 'Switched off: configuration ps.labour_cost.enabled'} onClick={async () => {
+                const b = await run(() => ps.bookLabourCost(doc.number, { from: f.from || null, to: f.to || null }), 'Labour cost booked to Controlling.');
+                if (b) setRev((v) => v + 1);
+              }}>Book ready lines to Controlling</button>
+              {!r.enabled && <p role="note">Booking is switched off (configuration ps.labour_cost.enabled). The figures above are a preview only.</p>}
+              <Feedback state={st} />
+            </>
+          )}
         </>
       )}</Async>
     </Card>
@@ -188,7 +229,7 @@ function Portfolio() {
 }
 
 const extras = (doc, type) => {
-  if (type.kind === 'PROJECT') return <><BudgetExtras doc={doc} /><ReconcileExtras doc={doc} /><EvmExtras doc={doc} /><GateExtras doc={doc} /></>;
+  if (type.kind === 'PROJECT') return <><BudgetExtras doc={doc} /><LabourExtras doc={doc} /><ReconcileExtras doc={doc} /><EvmExtras doc={doc} /><GateExtras doc={doc} /></>;
   if (type.kind === 'PSNETWORK') return networkExtras(doc);
   if (type.kind === 'PSTEMPLATE') return <TemplateExtras doc={doc} />;
   if (type.kind === 'BILLPLAN') return <PlanExtras doc={doc} />;
@@ -205,6 +246,7 @@ export default function PsApp() {
           <Route path="cost-centres" element={<CostCentreView />} />
           <Route path="network-import" element={<NetworkImport />} />
           <Route path="resources" element={<Resources />} />
+          <Route path="wip" element={<WipReport />} />
           <Route path=":kind" element={<DocList module="ps" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="ps" route={R} defaults={() => ({ companyCode: '1000', currency: 'INR', postingDate: today(), startDate: today() })} />} />
           <Route path=":kind/:number" element={<DocDetail module="ps" route={R} extras={extras} />} />

@@ -9,6 +9,7 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { mm } from '../../docs/docApi.js';
 import { FieldInput } from '../../docs/Inputs.jsx';
 import { showValue } from '../../docs/fields.js';
+import { GrIrPage } from './GrIr.jsx';
 import { CatalogueImport, ClassificationSearch, PunchOut, Shop, Forecast, StockAtVendor, SubconExtras, SupplierRisk, TradeExtras, VendorRanking } from './MmMaterialsPages.jsx';
 
 const NAV = [
@@ -16,6 +17,7 @@ const NAV = [
   ['/mm/reorder', 'Reorder', 'mm.stock.read'],
   ['/mm/tracking', 'Batches and serials', 'mm.stock.read'],
   ['/mm/ageing', 'Ageing and expiry', 'mm.stock.read'],
+  ['/mm/grir', 'GR/IR balance (aged)', 'mm.grir.read'],
   ['/mm/resv', 'Reservations', 'mm.resv.read'],
   ['/mm/pr', 'Purchase requisitions', 'mm.pr.read'],
   ['/mm/schedule', 'Delivery schedules', 'mm.schedule.read'],
@@ -385,6 +387,7 @@ export default function MmApp() {
           <Route path="reorder" element={<Reorder />} />
           <Route path="tracking" element={<Tracking />} />
           <Route path="ageing" element={<Ageing />} />
+          <Route path="grir" element={<GrIrPage />} />
           <Route path="po-from-contract" element={<PoFromContract />} />
           <Route path="contract-consumption" element={<ContractConsumption />} />
           <Route path="classification-search" element={<ClassificationSearch />} />

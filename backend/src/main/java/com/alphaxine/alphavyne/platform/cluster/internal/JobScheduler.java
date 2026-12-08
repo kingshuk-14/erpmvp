@@ -56,6 +56,10 @@ public class JobScheduler implements ApplicationRunner, AutoCloseable {
     @Override
     public synchronized void run(ApplicationArguments args) {
         if (!enabled || pool != null) return;
+        for (ScheduledJob j : jobs.values()) {
+            String problem = names.contains(j.name()) ? j.startupProblem() : null;
+            if (problem != null) throw new IllegalStateException("Refusing to schedule job '" + j.name() + "': " + problem);
+        }
         pool = Executors.newScheduledThreadPool(Math.max(1, Math.min(4, jobs.size())), r -> { Thread t = new Thread(r, "avb-job"); t.setDaemon(true); return t; });
         for (ScheduledJob j : jobs.values()) {
             if (!names.contains(j.name())) continue;

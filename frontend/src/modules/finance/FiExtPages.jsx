@@ -136,3 +136,137 @@ export function TaxPage() {
     </>
   );
 }
+
+/**
+ * TDS receivable (WP-02): status, configuration check, register of deductions, threshold counters, exceptions Finance has to decide and the Form 26AS match view. Read only: deductions are
+ * posted by the cash application on a customer receipt, a 26AS confirmation or a write-off are document transitions with their own permissions. No rate ships with the product.
+ */
+export function TdsPage() {
+  const { company } = useView();
+  const c = encodeURIComponent(company);
+  const status = useQuery(() => http('GET', `/api/finance/tds/status?company=${c}`), [company]);
+  const check = useQuery(() => http('GET', '/api/finance/tds/check'), []);
+  const register = useQuery(() => http('GET', `/api/finance/tds/register?company=${c}&direction=RECEIVABLE`), [company]);
+  const exceptions = useQuery(() => http('GET', `/api/finance/tds/exceptions?company=${c}`), [company]);
+  const taxYear = status.data?.taxYear;
+  const positions = useQuery(() => (taxYear ? http('GET', `/api/finance/tds/positions?company=${c}&taxYear=${encodeURIComponent(taxYear)}`) : Promise.resolve([])), [company, taxYear]);
+  const match = useQuery(() => http('GET', `/api/finance/tds/26as/match?company=${c}`), [company]);
+  const payReg = useQuery(() => http('GET', `/api/finance/tds/register?company=${c}&direction=PAYABLE`), [company]);
+  const [ex, setEx] = useState({ taxYear: '', quarter: '' });
+  const [exMsg, setExMsg] = useState(null);
+  async function download(e) {
+    e.preventDefault();
+    setExMsg(null);
+    try {
+      const r = await http('GET', `/api/finance/tds/payable/extract?company=${c}&taxYear=${encodeURIComponent(ex.taxYear)}${ex.quarter ? `&quarter=${ex.quarter}` : ''}`);
+      const url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv' }));
+      const a = document.createElement('a'); a.href = url; a.download = r.fileName; a.click(); URL.revokeObjectURL(url);
+      setExMsg(`${r.label}: ${r.csv.trim().split('\n').length - 1} row(s) in ${r.fileName}`);
+    } catch (x) { setExMsg(String(x.message ?? x)); }
+  }
+  const [form, setForm] = useState({ party: '', code: '', date: new Date().toISOString().slice(0, 10), gross: '', tax: '' });
+  const [result, setResult] = useState(null);
+  const [errors, setErrors] = useState([]);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  async function preview(e) {
+    e.preventDefault();
+    setResult(null); setErrors([]);
+    try {
+      setResult(await http('POST', '/api/finance/tds/preview', { companyCode: company, party: form.party.trim(), direction: 'RECEIVABLE', code: form.code.trim() || null, date: form.date, lines: [{ ref: 'preview', gross: Number(form.gross), tax: Number(form.tax || 0), taxKnown: true }] }));
+    } catch (x) { setErrors(x.errors ?? [String(x.message ?? x)]); }
+  }
+  return (
+    <>
+      <PageHeader title="TDS receivable" subtitle="Tax deducted by customers from their payments. Mechanism only: the rate table is reference data your chartered accountant signs (none ships), a deduction outside the tolerance is never written off by the system, and nothing is filed from this page." />
+      <Card title="Status">
+        <Async q={status}>{(s) => (
+          <>
+            <p role="status" aria-label="TDS status">Company {s.company}: TDS handling is <Badge tone={s.enabled ? 'green' : 'gray'}>{s.enabled ? 'ON' : 'OFF'}</Badge> (setting fi.tds.enabled; OFF means customer receipts are applied exactly as before).
+              {' '}{s.codes} code(s), {s.signedCodes} signed, {s.unsignedCodes} unsigned; {s.partyAssignments} party assignment(s); {s.certificates} certificate(s). Current {s.periodLabel === 'tax_year' ? 'tax year' : s.periodLabel}: {s.taxYear}, {s.quarter}. Open exceptions: {s.openExceptions}.</p>
+            <p className="muted">{s.note}</p>
+          </>
+        )}</Async>
+      </Card>
+      <Card title="Configuration check">
+        <Async q={check}>{(rows) => rows.length === 0 ? <Empty>The TDS configuration is consistent.</Empty> : (
+          <table className="tbl compact" aria-label="TDS configuration findings">
+            <thead><tr><th>Severity</th><th>Subject</th><th>Finding</th></tr></thead>
+            <tbody>{rows.map((r, i) => <tr key={i}><td><Badge tone={r.severity === 'ERROR' ? 'red' : r.severity === 'WARNING' ? 'amber' : 'gray'}>{r.severity}</Badge></td><td className="mono">{r.subject}</td><td>{r.message}</td></tr>)}</tbody>
+          </table>
+        )}</Async>
+      </Card>
+      <Card title="Exceptions for Finance">
+        <Async q={exceptions}>{(rows) => rows.length === 0 ? <Empty>No open TDS exceptions.</Empty> : (
+          <table className="tbl compact" aria-label="TDS exceptions">
+            <thead><tr><th>Exception</th><th>Customer</th><th>Receipt</th><th>Why</th><th className="r">Actual shortfall</th><th className="r">Expected</th><th>Detail</th></tr></thead>
+            <tbody>{rows.map((d) => (
+              <tr key={d.number}><td className="mono">{d.number}</td><td>{d.data.party}</td><td className="mono">{d.data.receiptNumber}</td><td><Badge tone="red">{d.data.reasonCode}</Badge></td>
+                <td className="r num">{money(d.data.actualShortMinor)}</td><td className="r num">{money(d.data.expectedMinor)}</td><td>{d.data.note}</td></tr>
+            ))}</tbody>
+          </table>
+        )}</Async>
+      </Card>
+      <Card title="TDS register (receivable)">
+        <Async q={register}>{(rows) => rows.length === 0 ? <Empty>No TDS has been booked.</Empty> : (
+          <table className="tbl compact" aria-label="TDS register">
+            <thead><tr><th>Entry</th><th>Customer</th><th>Code</th><th>Section</th><th>Tax year</th><th>Qtr</th><th>Invoice</th><th>Receipt</th><th className="r">Base</th><th className="r">Deducted</th><th>Certificate</th><th>Status</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.entry}><td className="mono">{r.entry}</td><td>{r.party}</td><td className="mono">{r.code}</td><td>{r.sectionRef}</td><td>{r.taxYear}</td><td>{r.quarter}</td><td className="mono">{r.invoice}</td><td className="mono">{r.receipt}</td>
+                <td className="r num">{money(r.baseMinor)}</td><td className="r num">{money(r.deductedMinor)}</td><td>{r.certificateReceived ? 'Received' : 'Not received'}</td><td><Badge tone={r.status === 'OPEN' ? 'amber' : r.status === 'MATCHED_26AS' ? 'green' : 'gray'}>{r.status}</Badge></td></tr>
+            ))}</tbody>
+          </table>
+        )}</Async>
+      </Card>
+      <Card title="Threshold counters">
+        <Async q={positions}>{(rows) => rows.length === 0 ? <Empty>No payments counted yet in this tax year.</Empty> : (
+          <table className="tbl compact" aria-label="TDS threshold counters">
+            <thead><tr><th>Customer</th><th>Code</th><th className="r">Payments so far (base)</th><th className="r">Deducted</th><th className="r">Aggregate threshold</th><th className="r">Left before it applies</th></tr></thead>
+            <tbody>{rows.map((p) => <tr key={p.party + p.code}><td>{p.party}</td><td className="mono">{p.code}</td><td className="r num">{money(p.ytdBaseMinor)}</td><td className="r num">{money(p.ytdDeductedMinor)}</td><td className="r num">{money(p.thresholdAggregateMinor)}</td><td className="r num">{money(p.remainingToThresholdMinor)}</td></tr>)}</tbody>
+          </table>
+        )}</Async>
+      </Card>
+      <Card title="Form 26AS match">
+        <Async q={match}>{(rows) => rows.length === 0 ? <Empty>No deduction is waiting for a Form 26AS match.</Empty> : (
+          <table className="tbl compact" aria-label="Form 26AS match view">
+            <thead><tr><th>Entry</th><th>Customer</th><th>Section</th><th className="r">Deducted</th><th>Result</th><th>Candidate rows</th></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.entry}><td className="mono">{r.entry}</td><td>{r.party}</td><td>{r.sectionRef}</td><td className="r num">{money(r.deductedMinor)}</td><td><Badge tone={r.result === 'UNIQUE' ? 'green' : r.result === 'AMBIGUOUS' ? 'amber' : 'gray'}>{r.result}</Badge></td><td>{r.candidates.map((x) => x.row).join(', ')}</td></tr>)}</tbody>
+          </table>
+        )}</Async>
+        <p className="muted">A match is confirmed one entry at a time (TDS entry, Confirm a Form 26AS match). An ambiguous result is never guessed.</p>
+      </Card>
+      <Card title="TDS payable (withheld from vendor payments)">
+        <Async q={payReg}>{(rows) => rows.length === 0 ? <Empty>Nothing has been withheld from a vendor payment (setting fi.tds.payable_enabled).</Empty> : (
+          <table className="tbl compact" aria-label="TDS payable register">
+            <thead><tr><th>Entry</th><th>Vendor</th><th>Code</th><th>Section</th><th>Tax year</th><th>Qtr</th><th>Payment run</th><th className="r">Base</th><th className="r">Withheld</th><th>Challan</th><th>Status</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.entry}><td className="mono">{r.entry}</td><td>{r.party}</td><td className="mono">{r.code}</td><td>{r.sectionRef}</td><td>{r.taxYear}</td><td>{r.quarter}</td><td className="mono">{r.receipt}</td>
+                <td className="r num">{money(r.baseMinor)}</td><td className="r num">{money(r.deductedMinor)}</td><td className="mono">{r.challan ?? 'Not deposited'}</td><td><Badge tone={r.status === 'OPEN' ? 'amber' : 'gray'}>{r.status}</Badge></td></tr>
+            ))}</tbody>
+          </table>
+        )}</Async>
+        <form onSubmit={download} className="form-grid">
+          <label>Tax year<input aria-label="Extract tax year" value={ex.taxYear} onChange={(e) => setEx({ ...ex, taxYear: e.target.value })} placeholder="2026-27" required /></label>
+          <label>Quarter (blank = all)<select aria-label="Extract quarter" value={ex.quarter} onChange={(e) => setEx({ ...ex, quarter: e.target.value })}><option value="">All</option><option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option></select></label>
+          <button className="btn" type="submit">Download data extract for your filing tool</button>
+        </form>
+        {exMsg && <p role="status" aria-label="TDS extract result">{exMsg}</p>}
+        <p className="muted">A plain data extract: it is not a return, it is not validated and it makes no claim about any file layout. Deposits are recorded as TDS challans and cannot exceed the open payable of their section and quarter.</p>
+      </Card>
+      <Card title="Calculation preview">
+        <form onSubmit={preview} className="form-grid">
+          <label>Customer<input aria-label="TDS customer" value={form.party} onChange={set('party')} required /></label>
+          <label>TDS code (blank = the customer's)<input aria-label="TDS code" value={form.code} onChange={set('code')} /></label>
+          <label>Date<input type="date" aria-label="TDS date" value={form.date} onChange={set('date')} required /></label>
+          <label>Invoice gross (minor units)<input type="number" min="0" aria-label="Invoice gross" value={form.gross} onChange={set('gross')} required /></label>
+          <label>of which tax shown separately<input type="number" min="0" aria-label="Invoice tax" value={form.tax} onChange={set('tax')} /></label>
+          <button className="btn" type="submit">Calculate</button>
+        </form>
+        {errors.map((m) => <div key={m} className="alert error" role="alert">{m}</div>)}
+        {result && (
+          <p role="status" aria-label="TDS preview result">{result.applicable ? `Deduction ${money(result.deductedMinor)} on base ${money(result.baseMinor)} at ${result.rateBp} bp (${result.code}, ${result.sectionRef}).` : (result.refused ? `Refused: ${result.reason}` : `No deduction: ${result.reason ?? 'not applicable'}`)}
+            {result.thresholdCrossedOnThisPayment ? ' This payment crosses the aggregate threshold.' : ''}</p>
+        )}
+      </Card>
+    </>
+  );
+}

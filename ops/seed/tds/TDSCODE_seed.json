@@ -1,0 +1,134 @@
+{
+  "_comment": "Customer-signed configuration, NOT code, NOT auto-loaded. signOffName and signOffDate are deliberately absent: the engine refuses these codes until the chartered accountant signs the table and both are entered in the Admin Console. Each element of \"codes\" is the body of POST /api/config/reference/fi/TDSCODE; \"annotations\" is for the reader only (do not post it). Read ops/seed/tds/README.md first.",
+  "source": "docs/wave8/TDSCODE_seed_mapping.xlsx (sheet \"TDSCODE seed\")",
+  "codes": [
+    {
+      "code": "TDS-C-IND",
+      "active": true,
+      "fields": {
+        "name": "Contract / sub-contract work - payee individual or HUF",
+        "itAct2025Ref": "393(1) Table Sl.6(i)",
+        "legacySection1961": "194C",
+        "natureCode": "NS01",
+        "formRef": "Form 131",
+        "rateBp": 100,
+        "thresholdSingleMinor": 3000000,
+        "thresholdAggregateMinor": 10000000,
+        "thresholdBasis": "SINGLE_OR_AGGREGATE",
+        "baseRule": "EX_GST",
+        "effectiveFrom": "2026-04-01"
+      }
+    },
+    {
+      "code": "TDS-C-OTH",
+      "active": true,
+      "fields": {
+        "name": "Contract / sub-contract work - any other payee",
+        "itAct2025Ref": "393(1) Table Sl.6(i)",
+        "legacySection1961": "194C",
+        "natureCode": "NS01",
+        "formRef": "Form 131",
+        "rateBp": 200,
+        "thresholdSingleMinor": 3000000,
+        "thresholdAggregateMinor": 10000000,
+        "thresholdBasis": "SINGLE_OR_AGGREGATE",
+        "baseRule": "EX_GST",
+        "effectiveFrom": "2026-04-01"
+      }
+    },
+    {
+      "code": "TDS-J-PROF",
+      "active": true,
+      "fields": {
+        "name": "Fees for professional services",
+        "itAct2025Ref": "393(1) Table Sl.6(iii)",
+        "legacySection1961": "194J",
+        "natureCode": "NS02",
+        "formRef": "Form 131",
+        "rateBp": 1000,
+        "thresholdSingleMinor": 5000000,
+        "thresholdAggregateMinor": 5000000,
+        "thresholdBasis": "AGGREGATE",
+        "baseRule": "EX_GST",
+        "effectiveFrom": "2026-04-01"
+      }
+    },
+    {
+      "code": "TDS-J-TECH",
+      "active": true,
+      "fields": {
+        "name": "Fees for technical services / specified royalty",
+        "itAct2025Ref": "393(1) Table Sl.6(iii)",
+        "legacySection1961": "194J",
+        "natureCode": "NS03",
+        "formRef": "Form 131",
+        "rateBp": 200,
+        "thresholdSingleMinor": 5000000,
+        "thresholdAggregateMinor": 5000000,
+        "thresholdBasis": "AGGREGATE",
+        "baseRule": "EX_GST",
+        "effectiveFrom": "2026-04-01"
+      }
+    },
+    {
+      "code": "TDS-J-DIR",
+      "active": true,
+      "fields": {
+        "name": "Director fees / remuneration (not salary)",
+        "itAct2025Ref": "393(1) Table Sl.6(iii)",
+        "legacySection1961": "194J",
+        "natureCode": "NS02",
+        "formRef": "Form 131",
+        "rateBp": 1000,
+        "thresholdSingleMinor": 0,
+        "thresholdAggregateMinor": 0,
+        "thresholdBasis": "ANY",
+        "baseRule": "EX_GST",
+        "effectiveFrom": "2026-04-01"
+      }
+    },
+    {
+      "code": "TDS-Q-GOODS",
+      "active": true,
+      "fields": {
+        "name": "Purchase of goods",
+        "itAct2025Ref": "393(1) Table Sl.8(ii)",
+        "legacySection1961": "194Q",
+        "natureCode": "NS12",
+        "formRef": "Form 131",
+        "rateBp": 10,
+        "thresholdSingleMinor": 0,
+        "thresholdAggregateMinor": 50000000,
+        "thresholdBasis": "AGGREGATE",
+        "baseRule": "EX_GST",
+        "effectiveFrom": "2026-04-01"
+      }
+    }
+  ],
+  "annotations": {
+    "TDS-C-IND": {
+      "appliesTo": "Vendor invoice -> payment",
+      "workbookNote": "Rate 1% where payee is individual/HUF. Transport contractor exemption: 393(4) Table Sl.8 Col C(a), <=10 goods carriages + declaration + PAN."
+    },
+    "TDS-C-OTH": {
+      "appliesTo": "Vendor invoice -> payment",
+      "workbookNote": "Rate 2%. Aggregate threshold is per payee per tax year, not per invoice or per contract."
+    },
+    "TDS-J-PROF": {
+      "appliesTo": "Customer receipt / vendor payment",
+      "workbookNote": "Rate 10%. Threshold is Rs 50,000 per payee per tax year. Base excludes GST where shown separately (Circular 23/2017)."
+    },
+    "TDS-J-TECH": {
+      "appliesTo": "Customer receipt / vendor payment",
+      "workbookNote": "Rate 2%. Same Rs 50,000 aggregate threshold as professional fees."
+    },
+    "TDS-J-DIR": {
+      "appliesTo": "Vendor payment",
+      "workbookNote": "Rate 10%, no threshold. Distinct from 392 salary for whole-time directors."
+    },
+    "TDS-Q-GOODS": {
+      "appliesTo": "Vendor invoice -> payment",
+      "workbookNote": "Rate 0.1%. Rs 50 lakh aggregate purchases from one seller in the tax year; buyer must have turnover > Rs 10 crore in the preceding year. Interacts with TCS u/s 394 (ex-206C(1H)) - only one applies."
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAuthorizeUrl, completeLogin, pkceChallenge, startLogin } from '../oidc.js';
+import { buildAuthorizeUrl, completeLogin, pkceChallenge, safeScope, startLogin } from '../oidc.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k), m }; };
 globalThis.window = globalThis.window ?? { location: { origin: 'https://erp.example.com' } };
@@ -46,5 +46,37 @@ describe('authorization code flow', () => {
     await startLogin(mode, '/', { fetchFn: fetchFn(calls), assign: (u) => { go = new URL(u); }, storage });
     const bad = async (url) => String(url).endsWith('openid-configuration') ? { ok: true, json: async () => disco } : { ok: false, json: async () => ({}) };
     await expect(completeLogin(`?code=x&state=${go.searchParams.get('state')}`, { fetchFn: bad, storage })).rejects.toThrow(/did not accept/);
+  });
+});
+
+describe('WP-12: step-up ACR, no refresh tokens', () => {
+  it('requests acr_values when the server lists them and omits the parameter otherwise', () => {
+    const base = { authorizationEndpoint: disco.authorization_endpoint, clientId: 'c', redirectUri: 'https://a/b', scope: 'openid', state: 's', challenge: 'ch' };
+    expect(new URL(buildAuthorizeUrl({ ...base, acrValues: 'mfa urn:example:acr:2fa' })).searchParams.get('acr_values')).toBe('mfa urn:example:acr:2fa');
+    expect(new URL(buildAuthorizeUrl(base)).searchParams.has('acr_values')).toBe(false);
+    expect(new URL(buildAuthorizeUrl({ ...base, acrValues: '  ' })).searchParams.has('acr_values')).toBe(false);
+  });
+  it('strips offline_access from the scope whatever the configuration says', () => {
+    expect(safeScope('openid offline_access profile')).toBe('openid profile');
+    expect(safeScope('offline_access')).toBe('openid');
+    expect(safeScope('')).toBe('openid profile');
+    const u = new URL(buildAuthorizeUrl({ authorizationEndpoint: 'https://i/a', clientId: 'c', redirectUri: 'https://a/b', scope: 'openid offline_access', state: 's', challenge: 'ch' }));
+    expect(u.searchParams.get('scope')).toBe('openid');
+  });
+  it('startLogin passes the mode acr values through to the redirect', async () => {
+    let go = null;
+    const f = async (url) => ({ ok: true, json: async () => disco });
+    await startLogin({ ...mode, scope: 'openid offline_access', acrValues: 'mfa' }, '/', { fetchFn: f, assign: (u) => { go = new URL(u); }, storage: mem() });
+    expect(go.searchParams.get('acr_values')).toBe('mfa');
+    expect(go.searchParams.get('scope')).toBe('openid');
+  });
+  it('never returns or keeps a refresh or id token from the token response', async () => {
+    const storage = mem(); let go = null;
+    const f = async (url) => String(url).endsWith('/.well-known/openid-configuration') ? { ok: true, json: async () => disco }
+      : { ok: true, json: async () => ({ access_token: 'at', refresh_token: 'rt', id_token: 'idt', expires_in: 60 }) };
+    await startLogin(mode, '/', { fetchFn: f, assign: (u) => { go = new URL(u); }, storage });
+    const r = await completeLogin(`?code=c&state=${go.searchParams.get('state')}`, { fetchFn: f, storage, now: () => 0 });
+    expect(Object.keys(r).sort()).toEqual(['expiresAt', 'from', 'token']);
+    expect(JSON.stringify([...storage.m.values()])).not.toMatch(/rt|idt/);
   });
 });

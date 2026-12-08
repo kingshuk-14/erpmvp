@@ -14,6 +14,7 @@ public class InMemorySecurityStore implements SecurityStore {
     private final Map<String, Mfa> mfa = new HashMap<>();
     private final Map<String, Map<String, Boolean>> codes = new HashMap<>();      // userId -> hash -> used
     private final Map<String, List<String>> history = new HashMap<>();            // oldest first
+    private final Map<String, Instant> lastChange = new HashMap<>();
 
     @Override public synchronized Map<String, String> policy() { return new LinkedHashMap<>(policy); }
     @Override public synchronized void setPolicy(String k, String v, String actor, Instant at) { policy.put(k, v); }
@@ -43,5 +44,6 @@ public class InMemorySecurityStore implements SecurityStore {
         java.util.Collections.reverse(h);
         return h.subList(0, Math.min(limit, h.size()));
     }
-    @Override public synchronized void addPasswordHistory(String id, String hash, Instant at) { history.computeIfAbsent(id, k -> new ArrayList<>()).add(hash); }
+    @Override public synchronized void addPasswordHistory(String id, String hash, Instant at) { history.computeIfAbsent(id, k -> new ArrayList<>()).add(hash); lastChange.put(id, at); }
+    @Override public synchronized Optional<Instant> lastPasswordChange(String id) { return Optional.ofNullable(lastChange.get(id)); }
 }

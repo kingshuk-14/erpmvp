@@ -74,7 +74,7 @@ public class ClockService implements KindService {
         if (!out.isAfter(in)) throw new PlatformException.Invalid("Clock out must be after clock in (" + in + ").");
         if (out.isAfter(now().plusMinutes(FUTURE_GRACE_MINUTES))) throw new PlatformException.Invalid("Clock out is in the future.");
         long minutes = Duration.between(in, out).toMinutes(), cap = core.config().number(HcmModuleConfig.Keys.MAX_DAILY_HOURS, null) * 60;
-        if (minutes > cap) throw new PlatformException.Invalid("A single punch of " + minutes / 60 + " hours is more than the limit of " + cap / 60 + " hours (configuration " + HcmModuleConfig.Keys.MAX_DAILY_HOURS + ").");
+        if (minutes > cap) throw new PlatformException.Invalid("A single punch of " + minutes / 60 + " hours is more than the limit of " + cap / 60 + " hours (data-integrity guard, configuration " + HcmModuleConfig.Keys.MAX_DAILY_HOURS + ").");
         return d.put("clockOut", out.toString()).put("minutes", minutes);
     }
 

@@ -7,6 +7,7 @@ import { useAuth } from '../platform/Auth.jsx';
 import { Feedback, useAction } from '../admin/common.jsx';
 import { BASES, docs, records } from './docApi.js';
 import { FieldInput } from './Inputs.jsx';
+import { AmberState, amberOf, reasonOf } from '../components/amber.jsx';
 import { availableActions, blankRow, buildBody, canEdit, extraEntries, findType, humanize, showValue, stateFromDoc, statusTone } from './fields.js';
 
 export const useMeta = (module) => useQuery(() => records.meta(module), [module]);
@@ -118,7 +119,16 @@ export function DocForm({ module, route, defaults }) {
 
 const MONEYISH = /(amount|value|price|total|variance|net|tax|gross|cost|clearing|paid)$/i;
 
+/** Header value; an explained amber state (WP-16) when the value is NOT_CONFIGURED / NO_ADAPTER / NOT_TRANSMITTED, with the reason the adapter recorded in `result` when there is one. */
+function HeaderValue({ f, doc }) {
+  const v = doc.data[f.name], state = amberOf(v);
+  if (!state) return showValue(f, v);
+  const own = reasonOf(v);
+  return <AmberState state={state} reason={own || (typeof doc.data.result === 'string' ? reasonOf(doc.data.result).replace(/^[A-Z_]+:\s*/, '') : '')} />;
+}
+
 function ExtraValue({ k, v }) {
+  if (amberOf(v)) return <AmberState state={amberOf(v)} reason={reasonOf(v)} />;
   if (typeof v === 'object') return <details><summary className="muted small">{Array.isArray(v) ? `${v.length} entries` : 'details'}</summary><pre className="small">{JSON.stringify(v, null, 2)}</pre></details>;
   if (typeof v === 'number' && MONEYISH.test(k)) return <span className="num">{showValue({ type: 'MONEY' }, v)}</span>;
   return <span>{String(v)}</span>;
@@ -175,7 +185,7 @@ export function DocDetail({ module, route, extras, hideActions = [] }) {
           {extras?.(doc, type)}
           <Card title="Header">
             <dl className="kv">{type.fields.filter((f) => doc.data?.[f.name] !== undefined && doc.data?.[f.name] !== '').map((f) => (
-              <div key={f.name}><dt>{f.label.replace(/\s*\(.*\)/, '')}</dt><dd>{showValue(f, doc.data[f.name])}</dd></div>
+              <div key={f.name}><dt>{f.label.replace(/\s*\(.*\)/, '')}</dt><dd><HeaderValue f={f} doc={doc} /></dd></div>
             ))}</dl>
           </Card>
           {type.lineFields.length > 0 && (

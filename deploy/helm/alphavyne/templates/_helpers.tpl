@@ -9,13 +9,27 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "avb.sa" -}}{{ if .Values.serviceAccount.create }}{{ default (include "avb.fullname" .) .Values.serviceAccount.name }}{{ else }}{{ default "default" .Values.serviceAccount.name }}{{ end }}{{- end -}}
 {{- define "avb.corsOrigins" -}}{{ default (printf "https://%s" .Values.ingress.host) .Values.backend.corsOrigins }}{{- end -}}
 
+{{/* Most replicas the backend can reach (HPA maximum when autoscaling, else the fixed count). The application refuses local accounts above 1. */}}
+{{- define "avb.maxReplicas" -}}{{ if .Values.autoscaling.enabled }}{{ .Values.autoscaling.maxReplicas }}{{ else }}{{ .Values.backend.replicas }}{{ end }}{{- end -}}
+
+{{/* Database credentials: the RUNTIME user (DML only) for the backend pods, the MIGRATION user (DDL) only for the migrate Job. */}}
+{{- define "avb.dbEnvRuntime" -}}
+- { name: DB_USER, value: {{ .Values.database.user | quote }} }
+- name: DB_PASSWORD
+  valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.passwordKey | quote }} } }
+{{- end -}}
+{{- define "avb.dbEnvMigrate" -}}
+- { name: DB_USER, value: {{ required "database.migrationUser is required (a separate DDL-capable user for the migration Job)" .Values.database.migrationUser | quote }} }
+- name: DB_PASSWORD
+  valueFrom: { secretKeyRef: { name: {{ required "database.migrationExistingSecret is required" .Values.database.migrationExistingSecret | quote }}, key: {{ .Values.database.migrationPasswordKey | quote }} } }
+{{- end -}}
+
 {{/* Environment shared by the backend pods and the migration job. */}}
 {{- define "avb.backendEnv" -}}
 - { name: JAVA_TOOL_OPTIONS, value: {{ .Values.backend.javaToolOptions | quote }} }
 - { name: DB_URL, value: {{ required "database.url is required" .Values.database.url | quote }} }
-- { name: DB_USER, value: {{ .Values.database.user | quote }} }
-- name: DB_PASSWORD
-  valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.passwordKey | quote }} } }
+- { name: APP_REPLICAS, value: {{ include "avb.maxReplicas" . | quote }} }
+- { name: INTERNET_FACING, value: {{ .Values.ingress.internetFacing | quote }} }
 - { name: AUTH_MODE, value: {{ .Values.auth.mode | quote }} }
 {{- range $k := list "JWT_SECRET" "BOOTSTRAP_ADMIN_PASSWORD" "MFA_ENCRYPTION_KEY" "CONFIG_TRANSPORT_KEY" }}
 - name: {{ $k }}

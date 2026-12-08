@@ -27,6 +27,8 @@ class JdbcSecurityStore implements SecurityStore {
     static final String Q_HISTORY = "SELECT password_hash FROM iam.password_history WHERE user_id = ?::uuid ORDER BY id DESC LIMIT ?";
     static final String Q_ADD_HISTORY = "INSERT INTO iam.password_history (user_id, password_hash, changed_at) VALUES (?::uuid, ?, ?)";
 
+    static final String Q_LAST_CHANGE = "SELECT max(changed_at) FROM iam.password_history WHERE user_id = ?::uuid";
+
     private final JdbcTemplate jdbc;
 
     JdbcSecurityStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
@@ -82,4 +84,9 @@ class JdbcSecurityStore implements SecurityStore {
 
     @Override
     public void addPasswordHistory(String userId, String hash, Instant at) { jdbc.update(Q_ADD_HISTORY, userId, hash, Timestamp.from(at)); }
+
+    @Override
+    public Optional<Instant> lastPasswordChange(String userId) {
+        return jdbc.query(Q_LAST_CHANGE, (rs, i) -> rs.getTimestamp(1) == null ? null : rs.getTimestamp(1).toInstant(), userId).stream().filter(java.util.Objects::nonNull).findFirst();
+    }
 }

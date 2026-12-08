@@ -91,7 +91,7 @@ await step('validation: a too-short minimum password length is refused; a valid 
 });
 await step('users screen shows MFA On for the admin', async () => {
   await page.goto(BASE + '/#/admin/users');
-  await page.getByRole('cell', { name: 'On', exact: true }).waitFor();
+  await page.getByRole('table', { name: 'Users', exact: true }).getByRole('cell', { name: 'On', exact: true }).waitFor();   // scoped: an unscoped cell lookup computes an accessible name for every cell of the permission matrix (~20 000), seconds on a busy 2-CPU machine
 });
 await logout().catch(() => {});
 await step('next sign-in asks for the code; the code already used for setup is refused (replay)', async () => {

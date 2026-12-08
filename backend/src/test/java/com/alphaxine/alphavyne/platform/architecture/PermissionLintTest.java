@@ -31,7 +31,7 @@ class PermissionLintTest {
     static final Set<String> PUBLIC = Set.of("AuthController.mode", "AuthController.login", "AuthController.mfaEnrol", "AuthController.mfaConfirm", "AuthController.mfaVerify",
             "CareerSiteController.page", "CareerSiteController.apply");   // career site (HCM-009): published sites only, whitelisted fields, validated and rate limited in CareerPublicService   // mfa*: authorised by the short-lived challenge token in the body
     /** Any signed-in user, no specific permission. */
-    static final Set<String> AUTHENTICATED_ONLY = Set.of("AuthController.me", "AuthController.mfaStatus", "AuthController.recoveryCodes", "AuthController.changePassword", "LauncherController.modules", "RecordsController.meta", "RecordsController.lookup");
+    static final Set<String> AUTHENTICATED_ONLY = Set.of("AuthController.me", "AuthController.mfaStatus", "AuthController.recoveryCodes", "AuthController.changePassword", "LauncherController.modules", "LauncherController.parkedModules", "RecordsController.meta", "RecordsController.lookup");
     /** Catalogue entries that gate the UI rather than a REST endpoint. */
     static final Set<String> UI_ONLY = uiOnly();
 
@@ -124,7 +124,8 @@ class PermissionLintTest {
     /** Row-level permissions that decide what a service returns to an authorised caller (HCM scope and restricted analytics); tested in HcmTalentScenarioTest and the HTTP HCM scenario. */
     static final Set<String> ENFORCED_IN_SERVICE_CODE = Set.of("hcm.scope.all", "hcm.diversity.read", "fi.closerun.override",
             // data-migration importers: MigrationService checks ImportHandler.permission() on every stage / validate / commit / rollback (see MigrationFrameworkTest)
-            "fi.account.import", "fi.company.import", "fi.open_item.import", "fi.opening_balance.import", "org.unit.import", "migration.demo.manage", "mm.material_plant.import", "mm.stock_opening.import", "hcm.employee.import");
+            "fi.account.import", "fi.company.import", "fi.open_item.import", "fi.opening_balance.import", "org.unit.import", "migration.demo.manage", "mm.material_plant.import", "mm.stock_opening.import", "hcm.employee.import",
+            "fi.tdscode.import");   // TdsCodeImporter (WP-02): MigrationService checks ImportHandler.permission()
 
     /** Approval-chain steps name these permissions in configuration; the workflow service enforces them when a request is decided. */
     static final Set<String> CONFIGURED_APPROVAL_STEPS = Set.of("workflow.approval.level1", "workflow.approval.level2", "workflow.approval.level3");

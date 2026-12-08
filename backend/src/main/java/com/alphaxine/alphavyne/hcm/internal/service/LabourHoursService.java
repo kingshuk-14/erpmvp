@@ -26,7 +26,7 @@ public class LabourHoursService implements LabourHoursApi {
                 LocalDate day = LocalDate.parse(Data.str(l, "date"));
                 String act = Data.str(l, "activity");
                 if ((from != null && day.isBefore(from)) || (to != null && day.isAfter(to)) || (!prefix.isEmpty() && !act.startsWith(prefix))) continue;
-                out.add(new Entry(Data.str(t.data(), "employee"), day, act, Data.lng(l, "hoursMilli"), t.number()));
+                out.add(new Entry(Data.str(t.data(), "employee"), day, act, Data.lng(l, "hoursMilli"), t.number(), Data.str(t.data(), "gradeAtApproval")));
             }
         }
         out.sort(java.util.Comparator.comparing(Entry::date).thenComparing(Entry::employee).thenComparing(Entry::activity));

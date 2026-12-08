@@ -169,6 +169,7 @@ public class DeterminationService {
     /** Starter rules for the default chart of accounts, company '*' (any). Labelled DEMO: they are sample mappings, not advice. */
     private static final String[][] DEFAULT_RULES = {
         {"GR_FOR_PO", "INVENTORY", "140100"}, {"GR_FOR_PO", "GR_IR_CLEARING", "230600"},
+        {"GR_SERVICE", "EXPENSE", "550400"}, {"GR_SERVICE", "GR_IR_CLEARING", "230600"},
         {"INVOICE_RECEIPT", "GR_IR_CLEARING", "230600"}, {"INVOICE_RECEIPT", "INPUT_TAX", "170100"}, {"INVOICE_RECEIPT", "AP_RECON", "220100"},
         {"SALES_BILLING", "AR_RECON", "150100"}, {"SALES_BILLING", "REVENUE", "410100"}, {"SALES_BILLING", "OUTPUT_TAX", "230100"},
         {"VENDOR_PAYMENT", "AP_RECON", "220100"}, {"VENDOR_PAYMENT", "BANK", "160200"},
@@ -194,9 +195,13 @@ public class DeterminationService {
         {"FX_REVALUATION", "FX_REVAL_ADJ_AR", "170600"}, {"FX_REVALUATION", "FX_REVAL_ADJ_AP", "230700"},
         {"FX_REVALUATION", "FX_UNREALISED_GAIN", "420300"}, {"FX_REVALUATION", "FX_UNREALISED_LOSS", "550600"},
         {"FX_REALISED", "FX_REALISED_GAIN", "420500"}, {"FX_REALISED", "FX_REALISED_LOSS", "550900"},
+        // TDS (WP-02): DEMO mapping of the receivable to the default chart's "TDS / TCS receivable". No write-off expense account is mapped on purpose: a write-off refuses until Finance chooses one.
+        {"VENDOR_PAYMENT_TDS", "AP_RECON", "220100"}, {"VENDOR_PAYMENT_TDS", "BANK", "160200"}, {"VENDOR_PAYMENT_TDS", "TDS_PAYABLE", "230400"},   // WP-03 DEMO mapping to the default chart's "TDS payable"
+        {"TDS_CHALLAN_DEPOSIT", "TDS_PAYABLE", "230400"}, {"TDS_CHALLAN_DEPOSIT", "BANK", "160200"},
+        {"TDS_RECEIVABLE_BOOK", "TDS_RECEIVABLE", "170500"}, {"TDS_RECEIVABLE_BOOK", "AR_RECON", "150100"}, {"TDS_RECEIVABLE_WRITEOFF", "TDS_RECEIVABLE", "170500"},
     };
     /** Example of a more specific rule: raw-material group RM books to the raw-material inventory, other groups to finished goods. */
-    private static final String[][] DEFAULT_SPECIFIC = { {"GR_FOR_PO", "INVENTORY", "FG", "140200"}, {"GR_FOR_PO_STD", "INVENTORY", "FG", "140200"}, {"GI_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_RETURN_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_PRODUCTION", "INVENTORY", "FG", "140200"} };
+    private static final String[][] DEFAULT_SPECIFIC = { {"GR_SERVICE", "EXPENSE", "RENT", "550100"}, {"GR_SERVICE", "EXPENSE", "UTILITIES", "550200"}, {"GR_FOR_PO", "INVENTORY", "FG", "140200"}, {"GR_FOR_PO_STD", "INVENTORY", "FG", "140200"}, {"GI_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_RETURN_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_PRODUCTION", "INVENTORY", "FG", "140200"} };
 
     /** Idempotent: adds the starter rules only when the rule table is completely empty. Returns how many were added. */
     @Transactional

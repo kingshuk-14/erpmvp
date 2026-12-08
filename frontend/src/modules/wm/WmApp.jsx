@@ -331,7 +331,7 @@ export default function WmApp() {
   return (
     <RequireAuth permission="wm.module.access">
       <Routes>
-        <Route element={<ModuleShell title="Warehouse (WM)" tag="Bins, putaway, picking, transfer tasks" nav={NAV} />}>
+        <Route element={<ModuleShell title="Warehouse (WM)" tag="Bins, putaway, picking, transfer tasks" module="wm" nav={NAV} />}>
           <Route index element={<Navigate to="binstock" replace />} />
           <Route path="binstock" element={<BinStock />} />
           <Route path="putaway" element={<Putaway />} />

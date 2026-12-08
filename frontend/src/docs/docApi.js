@@ -17,6 +17,7 @@ export const docs = (base) => ({
 export const BASES = { fi: '/api/finance/docs', mm: '/api/mm/docs', wm: '/api/wm/docs', src: '/api/src/docs', sd: '/api/sd/docs', crm: '/api/crm/docs', plm: '/api/plm/docs', pp: '/api/pp/docs', qm: '/api/qm/docs', co: '/api/co/docs', pm: '/api/pm/docs', ps: '/api/ps/docs', hcm: '/api/hcm/docs' };
 
 export const mm = {
+  grir: (f) => http('GET', `/api/mm/grir${qs(f)}`),
   stock: (material, plant) => http('GET', `/api/mm/stock${qs({ material, plant })}`),
   matdocs: (material, plant, limit) => http('GET', `/api/mm/matdocs${qs({ material, plant, limit })}`),
   match: (invoice) => http('GET', `/api/mm/invoices/${encodeURIComponent(invoice)}/match`),
@@ -307,6 +308,10 @@ export const ps = {
   instantiateTemplate: (template, body) => send('POST', `/api/ps/templates/${encodeURIComponent(template)}/instantiate`, body),
   budget: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/budget`),
   reconciliation: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/reconciliation`),
+  wip: (f) => http('GET', `/api/ps/wip${qs(f)}`),
+  wipJournal: (f) => http('GET', `/api/ps/wip/journal${qs(f)}`),
+  labourCost: (project, f) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/labour-cost${qs(f)}`),
+  bookLabourCost: (project, body) => send('POST', `/api/ps/projects/${encodeURIComponent(project)}/labour-cost/book`, body),
   costCentres: (company) => http('GET', `/api/ps/cost-centres${qs({ company })}`),
   evm: (project, asOf) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/evm${qs({ asOf })}`),
   portfolio: (f) => http('GET', `/api/ps/portfolio${qs(f)}`),

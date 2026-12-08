@@ -30,6 +30,8 @@ public class JdbcTemplate {
     public interface Backend { Result run(String sql) throws DataAccessException; }
     public record Result(List<String> columns, List<String[]> rows, int count) {}
     public static volatile Backend BACKEND;
+    /** A backend for the current thread only (one psql session per thread, as one pooled connection per request): used by the concurrency tests; null = use {@link #BACKEND}. */
+    public static final ThreadLocal<Backend> THREAD_BACKEND = new ThreadLocal<>();
 
     public <T> List<T> query(String sql, RowMapper<T> m, Object... args) throws DataAccessException {
         LOG.add(sql);
@@ -111,7 +113,8 @@ public class JdbcTemplate {
 
     private static Result run(String sql, Object[] args) {
         recordTypes(sql, args == null ? new Object[0] : args);
-        return BACKEND.run(inline(sql, args == null ? new Object[0] : args));
+        Backend b = THREAD_BACKEND.get();
+        return (b != null ? b : BACKEND).run(inline(sql, args == null ? new Object[0] : args));
     }
 
     /** Replaces each ? outside string literals by a quoted literal (standard_conforming_strings is on, so only ' needs doubling). */

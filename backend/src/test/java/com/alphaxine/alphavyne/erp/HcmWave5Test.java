@@ -139,7 +139,7 @@ class HcmWave5Test {
 
     @Test void clockPunchesBecomeADraftTimesheetThatFollowsTheNormalRules() {
         HcmFix f = new HcmFix();
-        Doc anna = f.emp("Anna", "CC-1", null, "anna", m());
+        Doc anna = f.emp("Anna", "CC-1", null, "anna", m("grade", "G2"));
         Principal annaU = f.user("anna"), other = f.only("other", "hcm.punch.create", "hcm.punch.clock", "hcm.module.access", "hcm.employee.read", "hcm.timesheet.submit");
         assertThrows(PlatformException.Forbidden.class, () -> punch(f, other, anna.number(), "2026-11-09T09:00", "PRJ-1"), "only for yourself");
         Doc p1 = punch(f, annaU, anna.number(), "2026-11-09T09:00", "PRJ-1");
@@ -259,7 +259,7 @@ class HcmWave5Test {
         PlatformException e = assertThrows(PlatformException.Conflict.class, () -> f.act("PAYRUN", run, "calculate", f.e.user));
         assertTrue(e.getMessage().contains("No payroll engine is installed"), e.getMessage());
         // with an engine installed the run still needs a signed-off rule set
-        PayrollService withEngine = new PayrollService(f.e.hcmCore, List.of(new FakeEngine()), f.e.posting);
+        PayrollService withEngine = new PayrollService(f.e.hcmCore, List.of(new FakeEngine()), f.e.posting, "prod");
         assertThrows(PlatformException.Conflict.class, () -> withEngine.act(run, "calculate", Map.of(), f.e.user), "no signed-off rule set");
         f.ref("PAY_RULESET", "ZZ-1", m("name", "Shell (test)", "country", "ZZ", "version", "0", "effectiveFrom", "2026-01-01", "kind", "STATUTORY"));
         assertThrows(PlatformException.Conflict.class, () -> withEngine.act(run, "calculate", Map.of(), f.e.user), "an unsigned shell does not count");

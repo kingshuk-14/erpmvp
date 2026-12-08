@@ -41,25 +41,27 @@ export function ContractStatus({ doc }) {
 
 /** Quote costing: a suggested price from the cost and margin of past deliveries (SD-010). Advice only; nothing is saved. */
 export function QuoteCosting() {
-  const [f, setF] = useState({ material: '', customer: '', qty: '' });
+  const [f, setF] = useState({ material: '', customer: '', qty: '', grade: '', company: '1000' });
   const [run, st] = useAction();
   const [res, setRes] = useState(null);
   return (
     <>
-      <PageHeader title="Quote costing" subtitle="A suggested unit price from the cost of goods and the margins of past deliveries (statistical baseline, not a trained model). It is advice: review it before quoting." />
+      <PageHeader title="Quote costing" subtitle="A suggested unit price from the cost and the margins of past sales (statistical baseline, not a trained model). Goods lines use the cost of goods of past deliveries; give a grade for an hourly service line and the cost is the cost rate of that grade. It is advice: review it before quoting." />
       <Feedback state={st} />
       <Card>
-        <form className="form-grid" aria-label="Quote costing" onSubmit={async (e) => { e.preventDefault(); setRes(await run(() => sdExt.costing(f.material, f.customer, f.qty), 'Suggestion calculated.')); }}>
+        <form className="form-grid" aria-label="Quote costing" onSubmit={async (e) => { e.preventDefault(); setRes(await run(() => sdExt.costing(f.material, f.customer, f.qty, f.grade, f.grade ? f.company : ''), 'Suggestion calculated.')); }}>
           <label>Material<input value={f.material} onChange={(e) => setF({ ...f, material: e.target.value })} /></label>
           <label>Customer (optional)<input value={f.customer} onChange={(e) => setF({ ...f, customer: e.target.value })} /></label>
           <label>Quantity (optional)<input className="amt" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} /></label>
+          <label>Grade (hourly service line; blank = goods)<input aria-label="Costing grade" value={f.grade} onChange={(e) => setF({ ...f, grade: e.target.value })} /></label>
+          {f.grade && <label>Company code<input aria-label="Costing company" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} /></label>}
           <div className="self-end"><button className="btn primary" disabled={st.busy || !f.material}>Suggest</button></div>
         </form>
         {res && (
           <>
             {res.status === 'NO_HISTORY' ? <p role="status" aria-label="Costing result"><Badge tone="gray">NO HISTORY</Badge> {res.notes.join(' ')}</p> : (
               <p role="status" aria-label="Costing result">Suggested unit price <strong className="num">{money(res.suggestedUnitPrice)}</strong> (range {money(res.lowUnitPrice)} to {money(res.highUnitPrice)}), unit cost <span className="num">{money(res.unitCost)}</span>,
-                expected margin {(res.expectedMarginBp / 100).toFixed(1)}%. Basis {res.basis}, {res.samples} past sale(s), confidence <Badge tone={res.confidence === 'HIGH' ? 'green' : 'brown'}>{res.confidence}</Badge>. {res.notes.join(' ')}</p>
+                expected margin {(res.expectedMarginBp / 100).toFixed(1)}%. Cost basis {res.costBasis === 'GRADE_COST_RATE' ? `cost rate of grade ${res.grade} per hour` : 'cost of goods'}. Basis {res.basis}, {res.samples} past sale(s), confidence <Badge tone={res.confidence === 'HIGH' ? 'green' : 'brown'}>{res.confidence}</Badge>. {res.notes.join(' ')}</p>
             )}
             {res.history.length > 0 && (
               <table className="tbl compact" aria-label="Costing history">

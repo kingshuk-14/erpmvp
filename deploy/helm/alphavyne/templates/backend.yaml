@@ -1,4 +1,6 @@
-{{- if and (eq .Values.auth.mode "local") (gt (int .Values.backend.replicas) 1) (not .Values.auth.existingSecret) }}{{ fail "auth.mode=local with several replicas needs auth.existingSecret holding one JWT_SECRET shared by all replicas" }}{{ end }}
+{{- if and (eq .Values.auth.mode "local") (gt (int (include "avb.maxReplicas" .)) 1) }}{{ fail "auth.mode=local (HS256 tokens) is only allowed for ONE replica: set backend.replicas=1 and autoscaling.enabled=false, or use auth.mode=oidc (WP-12, A-60)" }}{{ end }}
+{{- if and (eq .Values.auth.mode "local") .Values.ingress.internetFacing }}{{ fail "auth.mode=local is not allowed when ingress.internetFacing=true: use auth.mode=oidc, or set ingress.internetFacing=false for an internal-only installation (WP-12, A-60)" }}{{ end }}
+{{- if ne .Values.migrations.mode "job" }}{{ fail "migrations.mode must be 'job': the application refuses to migrate as its own runtime user outside dev (separate migration and runtime database users, WP-12, A-246)" }}{{ end }}
 {{- if and (eq .Values.storage.backend "local") (gt (int .Values.backend.replicas) 1) (ne .Values.storage.local.persistence.accessMode "ReadWriteMany") }}{{ fail "storage.backend=local with several replicas needs a ReadWriteMany volume (or use s3/gcs)" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -38,9 +40,8 @@ spec:
             - { name: management, containerPort: 8081 }
           env:
             {{- include "avb.backendEnv" . | nindent 12 }}
-            {{- if eq .Values.migrations.mode "job" }}
+            {{- include "avb.dbEnvRuntime" . | nindent 12 }}
             - { name: MIGRATIONS_MODE, value: skip }
-            {{- end }}
           startupProbe:   { httpGet: { path: {{ .Values.backend.probes.startup.path }}, port: management }, periodSeconds: {{ .Values.backend.probes.startup.periodSeconds }}, failureThreshold: {{ .Values.backend.probes.startup.failureThreshold }} }
           livenessProbe:  { httpGet: { path: {{ .Values.backend.probes.liveness.path }}, port: management }, periodSeconds: {{ .Values.backend.probes.liveness.periodSeconds }}, failureThreshold: {{ .Values.backend.probes.liveness.failureThreshold }} }
           readinessProbe: { httpGet: { path: {{ .Values.backend.probes.readiness.path }}, port: management }, periodSeconds: {{ .Values.backend.probes.readiness.periodSeconds }}, failureThreshold: {{ .Values.backend.probes.readiness.failureThreshold }} }

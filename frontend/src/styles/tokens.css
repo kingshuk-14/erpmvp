@@ -1,0 +1,87 @@
+/* AlphaVyne design tokens. Every colour, size, radius, shadow and duration used by the UI comes from here (see docs/UI_GUIDE.md).
+   Theme: <html data-theme="light|dark"> (absent = follow the operating system). Density: <html data-density="cozy|compact"> (default cozy). */
+:root {
+  color-scheme: light;
+  /* type: system stack, no font download */
+  --font: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --fs-xs: 0.75rem; --fs-sm: 0.8125rem; --fs-base: 0.875rem; --fs-md: 1rem; --fs-lg: 1.25rem; --fs-xl: 1.5rem; --fs-2xl: 1.875rem;
+  --lh-tight: 1.25; --lh-base: 1.5;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
+  /* spacing: 8px grid with a 4px half step */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  /* radius */
+  --r-sm: 4px; --r-md: 8px; --r-lg: 12px; --r-pill: 999px;
+  /* motion */
+  --dur-fast: 100ms; --dur: 180ms; --dur-slow: 280ms; --ease: cubic-bezier(.2, .0, .0, 1);
+  /* layout */
+  --shell-h: 56px; --nav-w: 264px; --nav-w-collapsed: 64px; --content-max: 1440px;
+  /* density: cozy */
+  --control-h: 36px; --row-h: 44px; --cell-py: 10px; --cell-px: 12px; --card-pad: 20px;
+
+  /* neutral surfaces and text (WCAG AA: text 4.5:1, large text and UI 3:1) */
+  --bg: #f3f5f8; --surface: #ffffff; --surface-2: #f8f9fb; --surface-3: #edf0f4; --surface-inverse: #1a2332;
+  --border: #dbe0e7; --border-strong: #c3cad4; --control-border: #6f7b8b;
+  --text: #1a2332; --text-2: #3f4b5c; --text-muted: #566172; --text-inverse: #ffffff; --text-disabled: #8791a0;
+  /* one brand accent */
+  --brand: #8a1c3d; --brand-hover: #6f1632; --brand-active: #5a1228; --brand-soft: #fbedf1; --brand-soft-text: #7a1836; --on-brand: #ffffff;
+  --focus: #1b64cf; --link: #1a5bb8; --overlay: rgba(14, 22, 35, .5);
+  /* semantic status: tone-text on tone-bg, tone-border; never the only carrier of meaning (chips add a glyph and text) */
+  --success: #146c34; --success-bg: #e6f4ea; --success-border: #a9d6b8;
+  --warning: #8a4b00; --warning-bg: #fff3e0; --warning-border: #f0cb8e;
+  --error: #b42318; --error-bg: #fdecea; --error-border: #f1b0aa;
+  --info: #0b5cad; --info-bg: #e8f1fb; --info-border: #aecbee;
+  --neutral-chip: #3f4b5c; --neutral-chip-bg: #eef1f5; --neutral-chip-border: #ccd3dd;
+  /* elevation */
+  --e1: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 1px rgba(16, 24, 40, .04);
+  --e2: 0 4px 12px rgba(16, 24, 40, .10), 0 1px 3px rgba(16, 24, 40, .06);
+  --e3: 0 12px 32px rgba(16, 24, 40, .18), 0 2px 6px rgba(16, 24, 40, .08);
+  /* chart ink and categorical series (validated set, see docs/UI_GUIDE.md) */
+  --chart-grid: #e3e7ed; --chart-axis: #566172; --chart-surface: var(--surface);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --series-neutral: #8a95a5; --seq-1: #dbe8fb; --seq-2: #a9c8f4; --seq-3: #6aa0e8; --seq-4: #257de0; --seq-5: #1a56a3;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f141b; --surface: #171d26; --surface-2: #1c2330; --surface-3: #232c3a; --surface-inverse: #e8ecf2;
+  --border: #2a3342; --border-strong: #3a4558; --control-border: #8793a5;
+  --text: #e8ecf2; --text-2: #c3ccd9; --text-muted: #9ba7b8; --text-inverse: #0f141b; --text-disabled: #667286;
+  --brand: #e8708f; --brand-hover: #f08aa5; --brand-active: #f5a3b9; --brand-soft: #3a1b26; --brand-soft-text: #f4a6bb; --on-brand: #1a0a10;
+  --focus: #6cb0ff; --link: #7ab4f5; --overlay: rgba(0, 0, 0, .62);
+  --success: #6fd18f; --success-bg: #10301c; --success-border: #25643c;
+  --warning: #f5b25c; --warning-bg: #35260b; --warning-border: #6d4c14;
+  --error: #ff8a80; --error-bg: #3b1613; --error-border: #7a2c26;
+  --info: #7db8f5; --info-bg: #0f2740; --info-border: #24517f;
+  --neutral-chip: #c3ccd9; --neutral-chip-bg: #232c3a; --neutral-chip-border: #3a4558;
+  --e1: 0 1px 2px rgba(0, 0, 0, .4); --e2: 0 4px 12px rgba(0, 0, 0, .45); --e3: 0 12px 32px rgba(0, 0, 0, .6);
+  --chart-grid: #2a3342; --chart-axis: #9ba7b8;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --series-neutral: #7b8799; --seq-1: #16283f; --seq-2: #1d4478; --seq-3: #2a67b8; --seq-4: #338ced; --seq-5: #8cc0f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+    --bg: #0f141b; --surface: #171d26; --surface-2: #1c2330; --surface-3: #232c3a; --surface-inverse: #e8ecf2;
+    --border: #2a3342; --border-strong: #3a4558; --control-border: #8793a5;
+    --text: #e8ecf2; --text-2: #c3ccd9; --text-muted: #9ba7b8; --text-inverse: #0f141b; --text-disabled: #667286;
+    --brand: #e8708f; --brand-hover: #f08aa5; --brand-active: #f5a3b9; --brand-soft: #3a1b26; --brand-soft-text: #f4a6bb; --on-brand: #1a0a10;
+    --focus: #6cb0ff; --link: #7ab4f5; --overlay: rgba(0, 0, 0, .62);
+    --success: #6fd18f; --success-bg: #10301c; --success-border: #25643c;
+    --warning: #f5b25c; --warning-bg: #35260b; --warning-border: #6d4c14;
+    --error: #ff8a80; --error-bg: #3b1613; --error-border: #7a2c26;
+    --info: #7db8f5; --info-bg: #0f2740; --info-border: #24517f;
+    --neutral-chip: #c3ccd9; --neutral-chip-bg: #232c3a; --neutral-chip-border: #3a4558;
+    --e1: 0 1px 2px rgba(0, 0, 0, .4); --e2: 0 4px 12px rgba(0, 0, 0, .45); --e3: 0 12px 32px rgba(0, 0, 0, .6);
+    --chart-grid: #2a3342; --chart-axis: #9ba7b8;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --series-neutral: #7b8799; --seq-1: #16283f; --seq-2: #1d4478; --seq-3: #2a67b8; --seq-4: #338ced; --seq-5: #8cc0f6;
+  }
+}
+:root[data-density="compact"] { --control-h: 28px; --row-h: 32px; --cell-py: 5px; --cell-px: 10px; --card-pad: 14px; --fs-base: 0.8125rem; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0.01ms; --dur: 0.01ms; --dur-slow: 0.01ms; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}

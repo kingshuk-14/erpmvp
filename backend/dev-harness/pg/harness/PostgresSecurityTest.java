@@ -61,9 +61,11 @@ class PostgresSecurityTest {
             sec.saveMfa(new SecurityStore.Mfa(uid, "enc-3", true, 0, now));            // re-enrolment voids old codes
             assertEquals(0, sec.recoveryCodesLeft(uid));
 
-            sec.addPasswordHistory(uid, "p1", now);
-            sec.addPasswordHistory(uid, "p2", now);
+            assertTrue(sec.lastPasswordChange(uid).isEmpty(), "no history yet");
+            sec.addPasswordHistory(uid, "p1", now.minusSeconds(3600));
+            sec.addPasswordHistory(uid, "p2", now.minusSeconds(60));
             sec.addPasswordHistory(uid, "p3", now);
+            assertEquals(now.toEpochMilli() / 1000, sec.lastPasswordChange(uid).orElseThrow().toEpochMilli() / 1000, "password age comes from the newest history entry");
             assertEquals(List.of("p3", "p2"), sec.passwordHistory(uid, 2));
 
             sec.deleteMfa(uid);

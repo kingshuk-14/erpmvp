@@ -166,18 +166,16 @@ class MfaTest {
 
     @Test void passwordPolicyMinLengthHistoryAndValidation() {
         makeAdmin();
-        env.policy.update(Map.of("password.min_length", "16", "password.history", "2"), "admin");
+        env.policy.update(Map.of("password.min_length", "16", "password.history", "5"), "admin");
         assertThrows(PlatformException.Invalid.class, () -> env.iam.createUser(new IamService.NewUser("shorty", "S", null, "only-15-chars-x", List.of(), Map.of()), "t"));
         String id = env.iam.users().get(0).id();
-        String p1 = "first-long-password-1", p2 = "second-long-password-2", p3 = "third-long-password-3";
-        env.iam.resetPassword(id, p1, "t");
-        env.iam.resetPassword(id, p2, "t");
-        assertThrows(PlatformException.Invalid.class, () -> env.iam.resetPassword(id, p1, "t"));      // within the last 2
-        assertThrows(PlatformException.Invalid.class, () -> env.iam.resetPassword(id, p2, "t"));
-        env.iam.resetPassword(id, p3, "t");
-        env.iam.resetPassword(id, p1, "t");                                                           // p1 has aged out of the history of 2
-        assertThrows(PlatformException.Invalid.class, () -> env.iam.changePassword(id, "wrong-current-pw", p3));
-        env.iam.changePassword(id, p1, "fourth-long-password-4");
+        String[] p = {"first-long-password-1", "second-long-password-2", "third-long-password-3", "fourth-long-password-4", "fifth-long-password-5", "sixth-long-password-6"};
+        for (int i = 0; i < 5; i++) env.iam.resetPassword(id, p[i], "t");
+        for (int i = 0; i < 5; i++) { int k = i; assertThrows(PlatformException.Invalid.class, () -> env.iam.resetPassword(id, p[k], "t")); }   // all within the last 5
+        env.iam.resetPassword(id, p[5], "t");
+        env.iam.resetPassword(id, p[0], "t");                                                         // p[0] has aged out of the history of 5
+        assertThrows(PlatformException.Invalid.class, () -> env.iam.changePassword(id, "wrong-current-pw", p[2]));
+        env.iam.changePassword(id, p[0], "seventh-long-password-7");
         assertThrows(PlatformException.Invalid.class, () -> env.policy.update(Map.of("password.min_length", "3"), "a"));
         assertThrows(PlatformException.Invalid.class, () -> env.policy.update(Map.of("lockout.minutes", "x", "nope.key", "1"), "a"));
         assertFalse(env.policy.view().items().stream().filter(i -> i.key().equals("password.min_length")).findFirst().orElseThrow().isDefault());
@@ -185,10 +183,10 @@ class MfaTest {
 
     @Test void lockoutThresholdIsConfigurable() {
         makeAdmin();
-        env.policy.update(Map.of("lockout.max_failed", "3", "lockout.minutes", "1"), "admin");
+        env.policy.update(Map.of("lockout.max_failed", "3", "lockout.minutes", "15"), "admin");
         for (int i = 0; i < 3; i++) unauthorized(() -> env.iam.login("admin", "wrong-password-xx"));
         assertTrue(env.iam.users().get(0).locked());
-        env.clock.advance(Duration.ofSeconds(61));
+        env.clock.advance(Duration.ofMinutes(15).plusSeconds(1));
         assertFalse(env.iam.users().get(0).locked());
     }
 

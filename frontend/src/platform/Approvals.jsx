@@ -14,12 +14,12 @@ export function docRoute(docType, docId) {
   return base && kind ? `${base}/${kind.toLowerCase()}/${encodeURIComponent(docId)}` : null;
 }
 
-function Request({ r, onDone }) {
+function Request({ r, onDone, gone }) {
   const [comment, setComment] = useState('');
   const [run, st] = useAction();
   const d = r.data;
   const step = (d.steps ?? []).find((s) => s.level === d.currentLevel);
-  const decide = (approve) => run(async () => { await (approve ? workflow.approve(r.number, comment) : workflow.reject(r.number, comment)); onDone?.(); }, approve ? 'Approved.' : 'Rejected.');
+  const decide = (approve) => run(async () => { await (approve ? workflow.approve(r.number, comment) : workflow.reject(r.number, comment)); onDone?.(r); }, approve ? 'Approved.' : 'Rejected.');
   const link = docRoute(d.docType, d.docId);
   return (
     <Card title={d.title} right={<Badge tone="orange">Level {d.currentLevel} of {(d.steps ?? []).length}</Badge>}>
@@ -30,7 +30,7 @@ function Request({ r, onDone }) {
       <Feedback state={st} />
       <div className="form-grid">
         <label className="span2">Comment (required to reject)<input value={comment} onChange={(e) => setComment(e.target.value)} aria-label={`Comment for ${r.number}`} /></label>
-        <div className="self-end"><button className="btn primary" disabled={st.busy} onClick={() => decide(true)}>Approve</button> <button className="btn danger" disabled={st.busy} onClick={() => decide(false)}>Reject</button></div>
+        <div className="self-end"><button className="btn primary" disabled={st.busy || gone} onClick={() => decide(true)}>Approve</button> <button className="btn danger" disabled={st.busy || gone} onClick={() => decide(false)}>Reject</button></div>
       </div>
     </Card>
   );
@@ -38,12 +38,17 @@ function Request({ r, onDone }) {
 
 export default function Approvals() {
   const q = useQuery(workflow.inbox, []);
+  // A decided request leaves the inbox on the next refresh; it stays on screen (buttons disabled) so its confirmation message is not lost.
+  const [decided, setDecided] = useState({});
   return (
     <div className="solo">
       <TopBar title="Approvals" />
-      <main className="content">
+      <main className="content" id="main" tabIndex={-1}>
         <PageHeader title="Approvals" subtitle="Requests waiting for you: you hold the permission of the current level and did not make the request yourself." />
-        <Async q={q}>{(rows) => rows.length === 0 ? <Card><Empty>Nothing is waiting for your approval.</Empty></Card> : rows.map((r) => <Request key={r.number} r={r} />)}</Async>
+        <Async q={q}>{(rows) => {
+          const shown = [...rows, ...Object.values(decided).filter((d) => !rows.some((r) => r.number === d.number))];
+          return shown.length === 0 ? <Card><Empty>Nothing is waiting for your approval.</Empty></Card> : shown.map((r) => <Request key={r.number} r={r} gone={!rows.some((x) => x.number === r.number)} onDone={(d) => setDecided((m) => ({ ...m, [d.number]: d }))} />);
+        }}</Async>
       </main>
     </div>
   );

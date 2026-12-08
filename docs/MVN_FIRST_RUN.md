@@ -130,3 +130,8 @@ The harness runs 120 classes (653 tests) with its own runner, including classes 
 4. For Flyway: the module, the file name and `docker compose exec db psql -U postgres -c "select * from <module>.flyway_schema_history"` if it exists.
 5. `mvn -v`, `docker version`, the OS and CPU count.
 6. If everything is green: the final `Tests run:` summary of `mvn verify`, the readiness JSON, and the time to start.
+
+## WP-12 first-boot checks (cannot be proven by the stand-in harness)
+1. Start with `SPRING_PROFILES_ACTIVE` unset and no JWT_SECRET: the context must abort with a DeploymentGuard message. Repeat for a short secret, equal keys, `APP_REPLICAS=2` with local auth, `MIGRATIONS_MODE=on-start`.
+2. With `MIGRATIONS_MODE=skip` and the migration user as DB_USER: abort from DbRoleGuard before Flyway; with the runtime user: starts.
+3. Run `ops/edge-check.sh` against the stack: management port exposure under real Spring Security.

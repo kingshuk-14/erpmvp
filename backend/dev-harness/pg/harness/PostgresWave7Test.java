@@ -191,7 +191,7 @@ class PostgresWave7Test {
             assertEquals(10_000L, PostgresCloseTest.balance(store, "170200"));
             assertEquals(3_000L, PostgresCloseTest.balance(store, "170100"));
             Doc req = tx(() -> e.engine.create("fi", FiTax.TAXREQ, ErpEnv.m("providerKind", FiTax.KIND_EINVOICE, "operation", "SUBMIT", "companyCode", "1000", "relatedKind", "SD_BILLING", "relatedNumber", "BL-1"), null, user));
-            assertEquals(FiTax.NOT_TRANSMITTED, Data.str(req.data(), "delivery"));
+            assertEquals(FiTax.NOT_CONFIGURED, Data.str(req.data(), "delivery"), "WP-16: the e-invoice adapter is a placeholder; the row must pass the V8+V12 taxreq_delivery CHECK on real PostgreSQL");
             Doc in = tx(() -> e.engine.create("fi", FiTax.TAXINBOUND, ErpEnv.m("companyCode", "1000", "documentType", "EWAYBILL", "portalReference", "free text", "supplier", vendor, "supplierDocument", "V-3", "docDate", "2026-11-19", "currency", "INR", "netAmount", 400_000L, "taxAmount", 13_000L), null, user));
             Doc r = tx(() -> e.act("fi", FiTax.TAXINBOUND, in.number(), "reconcile", user));
             assertEquals("MATCHED", Data.str(r.data(), "reconcileResult"));

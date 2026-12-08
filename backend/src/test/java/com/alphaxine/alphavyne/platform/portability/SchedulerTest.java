@@ -69,6 +69,28 @@ class SchedulerTest {
         assertEquals(n, on.get(), "no run after close");
     }
 
+    @Test void aListedJobWithAStartupProblemStopsTheSchedulerAndAnUnlistedOneDoesNot() {
+        ScheduledJob bad = new ScheduledJob() { public String name() { return "bad"; } public Duration interval() { return Duration.ofSeconds(1); } public void run() { }
+            public String startupProblem() { return "not scoped"; } };
+        IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> new JobScheduler(new InMemoryClusterLock(), List.of(bad), true, "bad").run(null));
+        assertTrue(e.getMessage().contains("bad") && e.getMessage().contains("not scoped"), e.getMessage());
+        new JobScheduler(new InMemoryClusterLock(), List.of(bad), true, "outbox-dispatch").run(null);   // not listed: fine
+        new JobScheduler(new InMemoryClusterLock(), List.of(bad), false, "bad").run(null);              // jobs disabled: nothing is scheduled
+    }
+
+    /** WP-12 item 7: only outbox-dispatch is on by default; the three optional sourcing/materials jobs are off and mm-reorder has no scope by default. */
+    @Test void onlyTheOutboxJobIsOnByDefault() throws Exception {
+        String yml = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/application.yml"));
+        assertTrue(yml.contains("names: ${JOBS_NAMES:outbox-dispatch} "), "default job list");
+        for (String optional : List.of("src-risk-refresh", "src-scorecards", "mm-reorder")) assertTrue(!yml.contains("${JOBS_NAMES:outbox-dispatch," + optional), optional);
+        assertTrue(yml.contains("plant: ${MM_REORDER_PLANT:}") && yml.contains("company-code: ${MM_REORDER_COMPANY_CODE:}"), "no default scope for mm-reorder");
+        for (String f : List.of("docker-compose.onprem.yml", "deploy/helm/alphavyne/values.yaml")) {
+            String t = java.nio.file.Files.readString(java.nio.file.Path.of("..", f));
+            assertTrue(!t.matches("(?s).*JOBS_NAMES:-[^}]*(src-risk-refresh|src-scorecards|mm-reorder).*"), f);
+            assertTrue(!t.matches("(?s).*names: \"[^\"]*(src-risk-refresh|src-scorecards|mm-reorder)[^\"]*\".*"), f + " enables an optional job");
+        }
+    }
+
     @Test void migrationModes() {
         assertEquals(DatabaseMigrations.Mode.ON_START, DatabaseMigrations.Mode.parse(""));
         assertEquals(DatabaseMigrations.Mode.ON_START, DatabaseMigrations.Mode.parse("on-start"));

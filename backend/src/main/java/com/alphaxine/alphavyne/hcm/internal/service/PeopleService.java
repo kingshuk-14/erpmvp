@@ -2,6 +2,7 @@ package com.alphaxine.alphavyne.hcm.internal.service;
 
 import com.alphaxine.alphavyne.hcm.api.HcmDocTypes;
 import com.alphaxine.alphavyne.hcm.internal.config.HcmModuleConfig;
+import com.alphaxine.alphavyne.co.api.CostRateApi;
 import com.alphaxine.alphavyne.platform.common.PlatformException;
 import com.alphaxine.alphavyne.platform.common.records.Data;
 import com.alphaxine.alphavyne.platform.common.records.Doc;
@@ -71,7 +72,7 @@ public class PeopleService implements KindService {
         } else {
             Map<String, Object> old = oldData(d);
             List<String> changes = new ArrayList<>();
-            for (String k : new String[] {"position", "costCentre", "manager", "positionCode"}) if (!java.util.Objects.equals(Data.str(old, k), Data.str(d.data(), k))) changes.add(k + ": " + Data.str(old, k) + " to " + Data.str(d.data(), k));
+            for (String k : new String[] {"position", "grade", "costCentre", "manager", "positionCode"}) if (!java.util.Objects.equals(Data.str(old, k), Data.str(d.data(), k))) changes.add(k + ": " + Data.str(old, k) + " to " + Data.str(d.data(), k));
             String a0 = Data.str(old, "siteAccess"), a1 = Data.str(d.data(), "siteAccess");
             if (a1 != null && !a1.equals(a0) && List.of("REQUESTED", "REVOKED").contains(a1)) core.dispatch("ACCESS_CONTROL", "Site access " + a1 + " for " + d.number(), Data.str(d.data(), "name") + ", " + Data.str(d.data(), "employmentType"), "site access", HcmDocTypes.EMPLOYEE, d.number(), by.username());
             if (!changes.isEmpty()) history(d.number(), core.today().toString(), changes.size() == 1 && changes.get(0).startsWith("manager") ? "MANAGER_CHANGE" : "OTHER", String.join("; ", changes), by.username());
@@ -121,7 +122,7 @@ public class PeopleService implements KindService {
         LocalDate eff = date(Data.str(p, "effectiveDate"));
         Map<String, Object> m = new LinkedHashMap<>(d.data());
         List<String> changes = new ArrayList<>();
-        for (String k : new String[] {"positionCode", "position", "costCentre", "manager"}) {
+        for (String k : new String[] {"positionCode", "position", "grade", "costCentre", "manager"}) {
             String v = Data.str(p, k);
             if (v != null && !v.equals(Data.str(m, k))) { changes.add(k + ": " + Data.str(m, k) + " to " + v); m.put(k, v); }
         }
@@ -149,13 +150,19 @@ public class PeopleService implements KindService {
 
     // ---- leave -----------------------------------------------------------------------------------------------------------------------------
 
+    /** Holidays: the active HOLIDAY records plus, for compatibility, the legacy setting hcm.leave.holidays. Nothing is built in. */
     Set<LocalDate> holidays() {
         Set<LocalDate> out = new HashSet<>();
+        for (Doc h : store().list(RecordStore.Query.of("ref." + HcmDocTypes.HOLIDAY).status("ACTIVE").limit(5000))) {
+            String d = Data.str(h.data(), "date");
+            if (d != null && !d.isBlank()) out.add(date(d));
+        }
         String s = config.string(HcmModuleConfig.Keys.HOLIDAYS, null);
         if (s != null) for (String t : s.split(",")) if (!t.isBlank()) out.add(date(t.trim()));
         return out;
     }
 
+    /** The working week is Monday to Friday minus the configured holidays; no country's weekend or calendar is built in. */
     long workingDays(LocalDate from, LocalDate to) {
         Set<LocalDate> hol = holidays();
         long n = 0;
@@ -207,7 +214,7 @@ public class PeopleService implements KindService {
                 Doc lt = leaveType(Data.str(d.data(), "leaveType")).orElseThrow(() -> new PlatformException.Invalid("Leave type is not active."));
                 if (lt.data().get("annualDays") != null) {
                     long[] u = usage(emp.number(), lt.number(), from.getYear(), d.number());
-                    long entitled = entitledAsOf(lt, from.getYear(), from), carried = carryIn(lt, emp.number(), from.getYear());
+                    long entitled = entitledAsOf(lt, from.getYear(), from, emp), carried = carriedUsable(lt, emp, from.getYear(), from, d.number());
                     long avail = entitled + carried - u[0] - u[1], want = Data.lng(d.data(), "days");
                     if (want > avail) throw new PlatformException.Invalid("Balance of " + lt.number() + " in " + from.getYear() + ": " + entitled + " accrued by " + from + (carried > 0 ? " plus " + carried + " carried over" : "") + ", " + u[0] + " taken, " + u[1] + " waiting for approval; " + want + " requested.");
                 }
@@ -223,33 +230,62 @@ public class PeopleService implements KindService {
         }
     }
 
-    /** Days available to the type in the year as of a date: the whole year for UPFRONT (default), one twelfth per month elapsed (rounded down) for MONTHLY. */
-    long entitledAsOf(Doc leaveType, int year, LocalDate asOf) {
+    /** Days available to the type in the year as of a date: the whole year for UPFRONT (default), one twelfth per month elapsed (rounded down) for MONTHLY.
+     *  With the type's proRata flag on, only the months from the employee's joining month count (the joining month whole, rounded down); a joiner after the year has nothing in it. */
+    long entitledAsOf(Doc leaveType, int year, LocalDate asOf, Doc employee) {
         long annual = Data.lng(leaveType.data(), "annualDays");
-        if (!"MONTHLY".equals(Data.str(leaveType.data(), "accrual"))) return annual;
-        int months = asOf.getYear() < year ? 0 : asOf.getYear() > year ? 12 : asOf.getMonthValue();
-        return annual * months / 12;
+        int firstMonth = 1;
+        if (Boolean.TRUE.equals(leaveType.data().get("proRata")) && employee != null && Data.str(employee.data(), "joiningDate") != null) {
+            LocalDate join = LocalDate.parse(Data.str(employee.data(), "joiningDate"));
+            if (join.getYear() > year) return 0;
+            if (join.getYear() == year) firstMonth = join.getMonthValue();
+        }
+        int lastMonth = "MONTHLY".equals(Data.str(leaveType.data(), "accrual")) ? (asOf.getYear() < year ? 0 : asOf.getYear() > year ? 12 : asOf.getMonthValue()) : 12;
+        int months = Math.max(0, lastMonth - firstMonth + 1);
+        return firstMonth == 1 && lastMonth == 12 ? annual : annual * months / 12;
     }
 
     /** Unused days of the previous year's entitlement, up to the type's carry-over limit (days carried from two years back lapse). */
-    long carryIn(Doc leaveType, String employee, int year) {
+    long carryIn(Doc leaveType, Doc employee, int year) {
         long cap = Data.lng(leaveType.data(), "carryOverDays");
         if (cap <= 0 || leaveType.data().get("annualDays") == null) return 0;
-        long[] u = usage(employee, leaveType.number(), year - 1, null);
-        return Math.min(cap, Math.max(0, Data.lng(leaveType.data(), "annualDays") - u[0] - u[1]));
+        long[] u = usage(employee.number(), leaveType.number(), year - 1, null);
+        return Math.min(cap, Math.max(0, entitledAsOf(leaveType, year - 1, LocalDate.of(year - 1, 12, 31), employee) - u[0] - u[1]));
     }
 
-    public Map<String, Object> leaveBalance(String employee, int year) {
-        employee(employee);
+    /** Carried days a request starting on {@code asOf} can still use. If the type lets carried days lapse after a month of the new year, a request starting later can use only
+     *  the carried days that earlier requests of the year have already consumed (those still count against the balance), never the unused rest. */
+    long carriedUsable(Doc leaveType, Doc employee, int year, LocalDate asOf, String exceptNumber) {
+        long carried = carryIn(leaveType, employee, year), months = Data.lng(leaveType.data(), "carryOverExpiryMonths");
+        if (carried == 0 || months < 1 || months > 12) return carried;
+        LocalDate expiry = LocalDate.of(year, (int) months, 1).with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
+        if (!asOf.isAfter(expiry)) return carried;
+        long usedByExpiry = 0;
+        for (Doc r : store().list(RecordStore.Query.of(HcmDocTypes.LEAVE).data("employee", employee.number()).limit(5000))) {
+            if (r.number().equals(exceptNumber) || !leaveType.number().equals(Data.str(r.data(), "leaveType")) || !List.of("APPROVED", "SUBMITTED").contains(r.status())) continue;
+            LocalDate f = LocalDate.parse(Data.str(r.data(), "fromDate"));
+            if (f.getYear() == year && !f.isAfter(expiry)) usedByExpiry += Data.lng(r.data(), "days");
+        }
+        return Math.min(carried, usedByExpiry);
+    }
+
+    public Map<String, Object> leaveBalance(String employee, int year) { return leaveBalance(employee, year, false); }
+
+    /** @param statutory true for a statutory report: DEMO leave types (the demo seed) are left out. Every row says whether it is a demo record. */
+    public Map<String, Object> leaveBalance(String employee, int year, boolean statutory) {
+        Doc emp = employee(employee);
         List<Object> rows = new ArrayList<>();
         for (Doc t : store().list(RecordStore.Query.of("ref." + HcmDocTypes.LEAVE_TYPE).status("ACTIVE").limit(200))) {
+            boolean demo = Boolean.TRUE.equals(t.data().get("demo"));
+            if (statutory && demo) continue;
             long[] u = usage(employee, t.number(), year, null);
             Object ent = t.data().get("annualDays");
-            long accrued = ent == null ? 0 : entitledAsOf(t, year, core.today()), carried = ent == null ? 0 : carryIn(t, employee, year);
-            rows.add(Data.mapOf("leaveType", t.number(), "name", Data.str(t.data(), "name"), "entitled", ent == null ? "unlimited" : String.valueOf(Data.lng(t.data(), "annualDays")), "accrued", ent == null ? "unlimited" : String.valueOf(accrued),
-                    "carriedIn", carried, "taken", u[0], "pending", u[1], "available", ent == null ? "unlimited" : String.valueOf(accrued + carried - u[0] - u[1])));
+            LocalDate asOf = core.today();
+            long accrued = ent == null ? 0 : entitledAsOf(t, year, asOf, emp), carriedAll = ent == null ? 0 : carryIn(t, emp, year), carried = ent == null ? 0 : carriedUsable(t, emp, year, asOf, null);
+            rows.add(Data.mapOf("leaveType", t.number(), "name", Data.str(t.data(), "name"), "demo", demo, "entitled", ent == null ? "unlimited" : String.valueOf(entitledAsOf(t, year, LocalDate.of(year, 12, 31), emp)), "accrued", ent == null ? "unlimited" : String.valueOf(accrued),
+                    "carriedIn", carried, "carriedExpired", carriedAll - carried, "taken", u[0], "pending", u[1], "available", ent == null ? "unlimited" : String.valueOf(accrued + carried - u[0] - u[1])));
         }
-        return Data.mapOf("employee", employee, "year", (long) year, "rows", rows);
+        return Data.mapOf("employee", employee, "year", (long) year, "statutory", statutory, "rows", rows);
     }
 
     // ---- timesheet -------------------------------------------------------------------------------------------------------------------------
@@ -274,7 +310,7 @@ public class PeopleService implements KindService {
             l.put("hoursMilli", h);
             perDay.merge(day, h, Long::sum);
         }
-        perDay.forEach((k, v) -> { if (v > max) errors.add(k + ": " + Qty.text(v) + " hours is more than the daily limit of " + Qty.text(max) + " (configuration " + HcmModuleConfig.Keys.MAX_DAILY_HOURS + ")."); });
+        perDay.forEach((k, v) -> { if (v > max) errors.add(k + ": " + Qty.text(v) + " hours is more than the daily limit of " + Qty.text(max) + " (data-integrity guard, configuration " + HcmModuleConfig.Keys.MAX_DAILY_HOURS + ")."); });
         for (Doc o : store().list(RecordStore.Query.of(HcmDocTypes.TIMESHEET).data("employee", emp.number()).limit(2000)))
             if (!o.number().equals(d.number()) && Data.str(o.data(), "weekStart").equals(week.toString()) && !"REJECTED".equals(o.status())) errors.add("Timesheet " + o.number() + " already covers the week of " + week + ".");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
@@ -286,7 +322,17 @@ public class PeopleService implements KindService {
         Doc emp = employee(Data.str(d.data(), "employee"));
         if ("submit".equals(action) && Data.lines(d.data()).isEmpty()) throw new PlatformException.Invalid("Record at least one line before submitting.");
         if (("approve".equals(action) || "reject".equals(action)) && by.username().equals(Data.str(emp.data(), "userName"))) throw new PlatformException.Forbidden("You cannot decide your own timesheet.");
-        return "approve".equals(action) || "reject".equals(action) ? d.put("decidedBy", by.username()) : d;
+        if ("approve".equals(action)) {
+            // WP-04: while the margin basis is HOURS the approved hours are valued at the cost rate of the employee's grade, so a person without a grade cannot have hours approved: the
+            // alternative is a project margin that silently leaves their hours out. The grade is stamped on the timesheet so later changes of the employee do not alter an approved sheet.
+            String grade = Data.str(emp.data(), "grade");
+            if (CostRateApi.hoursBasis(config)) {
+                if (grade == null || grade.isBlank()) throw new PlatformException.Invalid("Employee " + emp.number() + " has no grade, so the hours of timesheet " + d.number() + " cannot be costed. Set the grade on the employee (it must match a cost rate under Admin Console, Controlling, Cost rates) and approve again.");
+                return d.put("decidedBy", by.username()).put("gradeAtApproval", grade.trim());
+            }
+            return d.put("decidedBy", by.username());
+        }
+        return "reject".equals(action) ? d.put("decidedBy", by.username()) : d;
     }
 
     // ---- structure -------------------------------------------------------------------------------------------------------------------------

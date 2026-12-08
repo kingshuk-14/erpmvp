@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -30,8 +31,13 @@ public class PayrollService implements KindService {
     private final HcmCore core;
     private final List<PayrollEngine> engines;
     private final PostingApi posting;
+    private final boolean dev;
 
-    public PayrollService(HcmCore core, List<PayrollEngine> engines, PostingApi posting) { this.core = core; this.engines = engines; this.posting = posting; }
+    /** @param profiles {@code spring.profiles.active}: only the {@code dev} profile may create a pay run while just the placeholder engine is installed (WP-16, A-606; no profile counts as production). */
+    public PayrollService(HcmCore core, List<PayrollEngine> engines, PostingApi posting, @Value("${spring.profiles.active:}") String profiles) {
+        this.core = core; this.engines = engines; this.posting = posting;
+        this.dev = profiles != null && java.util.Arrays.stream(profiles.split(",")).map(String::trim).anyMatch("dev"::equals);
+    }
 
     @Override public Set<String> kinds() { return Set.of(PAYRUN); }
 
@@ -40,6 +46,8 @@ public class PayrollService implements KindService {
     private Doc group(Doc run) { return core.ref(R_PAY_GROUP, Data.str(run.data(), "payGroup")).orElseThrow(() -> new PlatformException.Invalid("Pay group " + Data.str(run.data(), "payGroup") + " does not exist.")); }
 
     @Override public Doc save(Doc d, Principal by, boolean creating) {
+        if (creating && !dev && engine() == null)
+            throw new PlatformException.Conflict("Pay runs cannot be created in production: only the placeholder payroll engine is installed (payroll is not part of the pilot; structure acceptance A-606, signed-off engine A-20).");
         List<String> errors = new ArrayList<>();
         group(d);
         LocalDate from = HcmCore.date(Data.str(d.data(), "periodStart")), to = HcmCore.date(Data.str(d.data(), "periodEnd"));

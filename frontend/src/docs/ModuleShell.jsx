@@ -1,23 +1,20 @@
-import { NavLink, Outlet } from 'react-router-dom';
-import { useAuth } from '../platform/Auth.jsx';
-import TopBar from '../platform/TopBar.jsx';
+import { Outlet } from 'react-router-dom';
+import AppShell from '../shell/AppShell.jsx';
+import { platform } from '../platform/platformApi.js';
+import { useQuery } from '../api.js';
+import { ParkedBanner } from '../components/amber.jsx';
 
-/** Sidebar + top bar of a module. `nav` entries: [path, label, permission, exact?]; entries the user cannot use are hidden (the API enforces it anyway). */
-export default function ModuleShell({ title, tag, nav }) {
-  const { can } = useAuth();
+/** Sidebar + shell bar of a module. `nav` entries: [path, label, permission, exact?, icon?, group?]; entries the user cannot use, or that configuration hides (nav.hidden), are not listed (the API enforces permissions anyway). `module` is the module id; when it is in the module.parked list a banner is shown on every page. */
+export default function ModuleShell({ title, tag, nav, module }) {
+  const cfg = useQuery(platform.parkedModules, []).data;
+  const hidden = cfg?.hiddenNavigation ?? [];
+  const parked = !!module && (cfg?.modules ?? []).includes(module);
+  const root = '/' + (nav[0]?.[0] ?? '/').split('/')[1];
+  const visible = nav.filter(([to]) => !hidden.includes(to.toLowerCase()));
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">AV</div><div><div className="brand-name">AlphaVyne</div><div className="brand-tag">The AI-Native ERP</div></div></div>
-        <nav aria-label={title}>
-          <div className="nav-title">{title}</div>
-          {nav.filter(([, , perm]) => !perm || can(perm)).map(([to, label, , end]) => (
-            <NavLink key={to} to={to} end={!!end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>{label}</NavLink>
-          ))}
-        </nav>
-        <div className="sidebar-foot">{tag}</div>
-      </aside>
-      <div className="main"><TopBar title={title} /><main className="content"><Outlet /></main></div>
-    </div>
+    <AppShell module={{ title, root }} nav={visible} tag={tag}>
+      {parked && <ParkedBanner message={cfg.message} />}
+      <Outlet />
+    </AppShell>
   );
 }

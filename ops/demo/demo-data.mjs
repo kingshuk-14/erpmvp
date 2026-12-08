@@ -111,11 +111,11 @@ export async function load(api, approverApi) {
   await importCsv(api, 'OPEN_ITEM', [
     { companyCode: company, kind: 'AR', partner: 'DEMO-C1', documentNo: 'OLD-INV-001', postingDate: DEMO.fyStart, amount: '236000.00', reconAccount: '150100', offsetAccount: '329900', currency: '', memo: 'Opening open invoice (demo)' },
   ], 'open items');
-  const emp = (id, name, cc, pos, join, mgr, type = 'PERMANENT', end = '') => ({ legacyId: id, name, companyCode: company, costCentre: cc, position: pos, employmentType: type, joiningDate: join, department: cc === 'DMPRJ' ? 'Delivery' : cc === 'DMSAL' ? 'Sales' : 'Management', manager: mgr, email: `${name.split(' ')[0].toLowerCase()}@demo-consulting.example`, workCountry: 'IN', contractEnd: end });
+  const emp = (id, name, cc, pos, join, mgr, type = 'PERMANENT', end = '', grade = '') => ({ grade, legacyId: id, name, companyCode: company, costCentre: cc, position: pos, employmentType: type, joiningDate: join, department: cc === 'DMPRJ' ? 'Delivery' : cc === 'DMSAL' ? 'Sales' : 'Management', manager: mgr, email: `${name.split(' ')[0].toLowerCase()}@demo-consulting.example`, workCountry: 'IN', contractEnd: end });
   await importCsv(api, 'EMPLOYEE', [
     emp('DEMO-E1', 'Asha Verma (demo)', 'DMADM', 'Managing director', '2019-04-01', ''),
     emp('DEMO-E2', 'Ravi Menon (demo)', 'DMPRJ', 'Delivery head', '2020-06-14', 'DEMO-E1'),
-    emp('DEMO-E3', 'Meera Iyer (demo)', 'DMPRJ', 'Senior SAP consultant', '2022-01-09', 'DEMO-E2'),
+    emp('DEMO-E3', 'Meera Iyer (demo)', 'DMPRJ', 'Senior SAP consultant', '2022-01-09', 'DEMO-E2', 'PERMANENT', '', 'DEMO-G2'),
     emp('DEMO-E4', 'Kabir Shah (demo)', 'DMPRJ', 'Technical consultant', '2023-08-22', 'DEMO-E2'),
     emp('DEMO-E5', 'Leela Das (demo)', 'DMSAL', 'Sales manager', '2021-10-01', 'DEMO-E1'),
     emp('DEMO-E6', 'Imran Qureshi (demo)', 'DMPRJ', 'Contract developer', '2026-02-01', 'DEMO-E2', 'CONTRACT', '2027-01-31'),
@@ -190,8 +190,9 @@ async function documents(api, approverApi) {
   const emps = (await hcm.list('EMPLOYEE')).filter((e) => (e.data?.name ?? '').includes('(demo)'));
   const meera = emps.find((e) => e.data.name.startsWith('Meera'));
   if (meera) {
-    const ts = await hcm.create('TIMESHEET', { employee: meera.number, weekStart: '2026-11-23' }, ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27'].map((d) => ({ date: d, hours: 8, activity: `${prj.number} 1.2 Build and test` })));
+    const ts = await hcm.create('TIMESHEET', { employee: meera.number, weekStart: '2026-11-23' }, ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27'].map((d) => ({ date: d, hours: 8, activity: `${prj.number}/1.2` })));
     await hcm.act('TIMESHEET', ts.number, 'submit'); await hcm.act('TIMESHEET', ts.number, 'approve');
+    await ref(api, 'co', 'COST_RATE', 'DEMO-G2', { name: 'Demo grade 2 (fictional rate, not a market rate)', grade: 'DEMO-G2', costPerHour: 80000, billPerHour: 160000, currency: 'INR', validFrom: '2026-04-01' });
     await ref(api, 'hcm', 'LEAVE_TYPE', 'DMANNUAL', { name: 'Annual leave (demo)', annualDays: 18 });
     const lr = await hcm.create('LEAVEREQUEST', { employee: meera.number, leaveType: 'DMANNUAL', fromDate: '2026-12-21', toDate: '2026-12-24', reason: 'Family visit (demo)' }, null);
     await hcm.act('LEAVEREQUEST', lr.number, 'submit');

@@ -241,15 +241,17 @@ class TaxStructureTest {
         for (String kind : FiTax.KINDS) {
             Doc r = f.e.engine.create("fi", FiTax.TAXREQ, ErpEnv.m("providerKind", kind, "operation", "SUBMIT", "companyCode", "1000", "relatedKind", "SD_BILLING", "relatedNumber", "BL-1", "delivery", "SENT"), null, f.e.user);
             assertEquals("RECORDED", r.status());
-            assertEquals(FiTax.NOT_TRANSMITTED, Data.str(r.data(), "delivery"), "a client cannot claim SENT");
-            assertTrue(Data.str(r.data(), "result").contains("switched off"), Data.str(r.data(), "result"));
+            boolean placeholder = !FiTax.KIND_RETURN_FILING.equals(kind);
+            assertEquals(placeholder ? FiTax.NOT_CONFIGURED : FiTax.NOT_TRANSMITTED, Data.str(r.data(), "delivery"), "a client cannot claim SENT");
+            assertTrue(Data.str(r.data(), "result").contains(placeholder ? "A-17" : "switched off"), Data.str(r.data(), "result"));
+            assertFalse(Data.str(r.data(), "result").contains("[reference "), "never a reference number");
         }
         f.cfg.values.put(FiTax.CFG_TRANSMISSION, true);
         Doc again = f.e.engine.create("fi", FiTax.TAXREQ, ErpEnv.m("providerKind", FiTax.KIND_EINVOICE, "operation", "SUBMIT", "companyCode", "1000"), null, f.e.user);
-        assertEquals(FiTax.NOT_TRANSMITTED, Data.str(again.data(), "delivery"));
-        assertTrue(Data.str(again.data(), "result").contains("Stub adapter"), "the shipped adapter is a stub: " + Data.str(again.data(), "result"));
+        assertEquals(FiTax.NOT_CONFIGURED, Data.str(again.data(), "delivery"));
+        assertTrue(Data.str(again.data(), "result").startsWith("NOT_CONFIGURED") && Data.str(again.data(), "result").contains("A-17"), "the shipped adapter is a placeholder: " + Data.str(again.data(), "result"));
         Doc retried = f.e.engine.transition("fi", FiTax.TAXREQ, again.number(), "retry", Map.of(), f.e.user);
-        assertEquals(FiTax.NOT_TRANSMITTED, Data.str(retried.data(), "delivery"));
+        assertEquals(FiTax.NOT_CONFIGURED, Data.str(retried.data(), "delivery"));
         assertTrue(Data.str(retried.data(), "summary").contains("operation=SUBMIT"), "the summary is neutral text, not a statutory payload");
     }
 
@@ -278,7 +280,9 @@ class TaxStructureTest {
         Doc failed = svc.attempt(d.put("providerKind", FiTax.KIND_RETURN_FILING));
         assertEquals(FiTax.FAILED, Data.str(failed.data(), "delivery"));
         assertTrue(Data.str(failed.data(), "result").contains("portal unreachable"));
-        assertEquals(FiTax.NOT_TRANSMITTED, Data.str(svc.attempt(d.put("providerKind", FiTax.KIND_EINVOICE)).data(), "delivery"), "no adapter for the kind: recorded only");
+        Doc none = svc.attempt(d.put("providerKind", FiTax.KIND_EINVOICE));
+        assertEquals(FiTax.NOT_CONFIGURED, Data.str(none.data(), "delivery"), "no adapter for the kind: recorded only, explained");
+        assertTrue(Data.str(none.data(), "result").startsWith("NO_ADAPTER") && Data.str(none.data(), "result").contains("A-17"));
     }
 
     // ---- inbound capture and reconciliation ------------------------------------------------------------------------------------------------------

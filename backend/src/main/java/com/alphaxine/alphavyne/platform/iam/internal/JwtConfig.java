@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import com.alphaxine.alphavyne.platform.common.deploy.DeploymentGuard;
+import com.alphaxine.alphavyne.platform.secrets.api.SecretRefs;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -27,14 +29,25 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 public class JwtConfig {
     private static final Logger log = LoggerFactory.getLogger(JwtConfig.class);
 
+    /**
+     * HS256 key for local sessions. Outside the {@code dev} profile the key MUST be configured (JWT_SECRET, literal from the environment or a
+     * secret reference); the random per-start key exists only in {@code dev} (WP-12, A-09). See {@link DeploymentGuard}.
+     */
     @Bean
-    public SecretKey localSigningKey(@Value("${alphavyne.auth.jwt-secret:}") String secret) {
+    public SecretKey localSigningKey(@Value("${alphavyne.auth.jwt-secret:}") String rawSecret, @Value("${spring.profiles.active:}") String profiles, SecretRefs refs) {
+        return signingKey(SecretRefs.resolveConfigured(refs, "JWT_SECRET", rawSecret), DeploymentGuard.parseProfiles(profiles));
+    }
+
+    static SecretKey signingKey(String secret, java.util.Set<String> profiles) {
         byte[] key;
-        if (secret == null || secret.length() < 32) {
+        if (DeploymentGuard.secretProblem("JWT_SECRET", secret) != null) {
+            if (!DeploymentGuard.isDev(profiles)) {
+                throw new IllegalStateException("Refusing to start: " + DeploymentGuard.secretProblem("JWT_SECRET", secret)
+                        + ". A random per-start key exists only in the 'dev' profile.");
+            }
             key = new byte[48];
             new SecureRandom().nextBytes(key);
-            log.warn("JWT_SECRET missing or shorter than 32 characters: using a random key, tokens will not survive a restart "
-                    + "and will not be valid on other replicas");
+            log.warn("JWT_SECRET missing or weak (dev profile): using a random key, tokens will not survive a restart and will not be valid on other replicas");
         } else {
             key = secret.getBytes(StandardCharsets.UTF_8);
         }

@@ -3,5 +3,3 @@ dist/
 target/
 .env
 /tmp/
-.neon
-.env.local

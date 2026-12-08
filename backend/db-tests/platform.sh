@@ -11,7 +11,7 @@ export PGDATABASE=postgres
 psql -qc "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" || exit 2
 export PGDATABASE=$DB
 for m in audit masterdata numbering iam org config documents fi mm src migration; do
-  for f in "$MIG/$m"/V*.sql; do psql -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null || { echo "migration failed: $f"; exit 2; }; done
+  for f in $(ls "$MIG/$m"/V*.sql | sort -V); do psql -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null || { echo "migration failed: $f"; exit 2; }; done
 done
 pass=0; fail=0
 ok()   { echo "PASS  $1"; pass=$((pass+1)); }
