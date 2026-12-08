@@ -94,6 +94,12 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
             throw new PlatformException.Unauthorized("Invalid username or password.");
         }
         Principal p = principalOf(u);
+        if (p.has(com.alphaxine.alphavyne.platform.iam.api.IamPermissions.ADMIN_CONSOLE) && passwordExpired(u, now)) {
+            audit.record(AuditEvent.of(u.username(), "iam", "LOGIN_REFUSED_PASSWORD_EXPIRED", "user", u.id())
+                    .withDetail("administrator password older than " + policy.adminMaxAgeDays() + " days"));
+            throw new PlatformException.Unauthorized("Your password has expired: administrator passwords must be changed at least every " + policy.adminMaxAgeDays()
+                    + " days. Ask another administrator to reset it (Users, Reset password).");
+        }
         if (gate.required(u, p.permissions())) {
             boolean enrolled = sec.mfa(u.id()).map(SecurityStore.Mfa::confirmed).orElse(false);
             LocalTokenService.Issued c = tokens.issue(u.id(), u.username(), Map.of(MFA_PENDING, true), MFA_CHALLENGE_TTL);
@@ -101,6 +107,12 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
             return new LoginResult(null, 0, null, c.token(), !enrolled);
         }
         return completeLogin(u, List.of("pwd"));
+    }
+
+    /** True when the password of an administrator-console user is older than the policy maximum (age = newest history entry, else the account's creation). */
+    boolean passwordExpired(IamStore.User u, Instant now) {
+        Instant since = sec.lastPasswordChange(u.id()).orElse(u.createdAt());
+        return since.plus(Duration.ofDays(policy.adminMaxAgeDays())).isBefore(now);
     }
 
     /** Final step of a local sign-in (after the password and, when required, the second factor): resets counters, audits, issues the session token. */
@@ -147,10 +159,15 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
         return p;
     }
 
-    /** IdP-asserted MFA: an accepted "amr" value (RFC 8176) or "acr" value in the token. Both lists are configuration. */
+    /**
+     * IdP-asserted MFA. When acr values are configured (OIDC_MFA_ACR_VALUES) ONLY an accepted "acr" counts: the SPA asks the IdP for them with
+     * acr_values (step-up), so the assertion is about THIS authentication and cannot be satisfied by a stale or generic "amr" entry. Only when no acr value
+     * is configured does the fixed list of "amr" values (RFC 8176) apply (WP-12, A-61). Both lists are configuration.
+     */
     boolean mfaAsserted(Map<String, Object> claims) {
+        if (!settings.oidcMfaAcrValues().isEmpty()) return claims.get("acr") instanceof String acr && settings.oidcMfaAcrValues().contains(acr);
         for (String a : amrOf(claims)) if (settings.oidcMfaAmrValues().contains(a)) return true;
-        return claims.get("acr") instanceof String acr && settings.oidcMfaAcrValues().contains(acr);
+        return false;
     }
 
     private IamStore.User provisionOidcUser(String name, Map<String, Object> claims) {

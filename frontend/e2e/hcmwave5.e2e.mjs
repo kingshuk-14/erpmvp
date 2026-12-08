@@ -73,7 +73,7 @@ let EMP, SHEET;
 await login('admin', ADMIN_PW);
 await step('setup: an employee exists and a punch is clocked in and out', async () => {
   await go('/hcm/orgchart');
-  EMP = must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Pia Punch (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Analyst', employmentType: 'PERMANENT', joiningDate: '2025-03-01', userName: 'pia' }, lines: [] }), 'employee').number;
+  EMP = must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Pia Punch (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Analyst', grade: 'G2', employmentType: 'PERMANENT', joiningDate: '2025-03-01', userName: 'pia' }, lines: [] }), 'employee').number;
   const p = must(await api('/api/hcm/docs/PUNCH', 'POST', { header: { employee: EMP, clockIn: iso(tue) + 'T09:00', activity: 'PRJ-E2E' }, lines: [] }), 'punch').number;
   const out = must(await api(`/api/hcm/docs/PUNCH/${p}/actions/clockout`, 'POST', { params: { at: iso(tue) + 'T17:30' } }), 'clock out');
   expect(out.data.minutes === 510, 'minutes ' + out.data.minutes);

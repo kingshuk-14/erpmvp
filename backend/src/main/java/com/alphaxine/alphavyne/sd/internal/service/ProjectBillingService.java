@@ -53,6 +53,15 @@ public class ProjectBillingService implements ProjectBillingApi {
     }
 
     @Override
+    public List<Posted> posted(String project) {
+        List<Posted> out = new ArrayList<>();
+        for (Doc b : store().list(RecordStore.Query.of(SdDocTypes.PROJBILL).data("project", project).status("POSTED").limit(100_000)))
+            out.add(new Posted(b.number(), b.docDate(), Data.str(b.data(), "kind"), Data.lng(b.data(), "net"), b.data().get("tax") == null ? 0L : Data.lng(b.data(), "tax"), Data.str(b.data(), "plan"), b.currency()));
+        out.sort(java.util.Comparator.comparing(Posted::date).thenComparing(Posted::number));
+        return out;
+    }
+
+    @Override
     public void cancel(String number, String reason, Principal by) {
         Doc b = store().findForUpdate(SdDocTypes.PROJBILL, number).orElseThrow(() -> new PlatformException.Invalid("Project invoice " + number + " does not exist."));
         if (!"POSTED".equals(b.status())) throw new PlatformException.Invalid("Project invoice " + number + " is " + b.status() + ".");

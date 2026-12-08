@@ -61,7 +61,7 @@ class AiGatewayTest {
 
     private AiGateway gateway(AiProvider p, AiTool... tools) {
         var store = new com.alphaxine.alphavyne.platform.testsupport.InMemoryAiStore();
-        var admin = new AiAdminService(store, env.audit, new SecretResolver());
+        var admin = new AiAdminService(store, env.audit, new SecretResolver(), new AiEgressPolicy("PERSONAL_DATA,FINANCIAL_DATA", "localhost"));
         var router = new AiRouter(store, List.of(p), env.config, new JdkHttpTransport(1), new SecretResolver(), env.clock);
         return new AiGateway(List.of(tools), router, new AiEgress(admin, store, env.audit, env.clock), env.config, env.audit, env.clock);
     }

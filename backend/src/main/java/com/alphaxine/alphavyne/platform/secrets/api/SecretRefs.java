@@ -29,4 +29,15 @@ public interface SecretRefs {
         int c = s.indexOf(':');
         return c > 0 && switch (s.substring(0, c)) { case "env", "file", "aws-sm", "gcp-sm", "azure-kv", "vault" -> c < s.length() - 1; default -> false; };
     }
+
+    /**
+     * A configured secret is either a literal injected through the environment (the usual case) or a reference from the list above.
+     * References are resolved here and an unresolvable one fails closed (the value is never part of the message). Blank stays blank.
+     */
+    static String resolveConfigured(SecretRefs refs, String name, String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        if (!isReference(raw)) return raw;
+        return refs.resolve(raw).orElseThrow(() -> new IllegalStateException(name + " is configured as the secret reference '" + raw.substring(0, raw.indexOf(':') + 1)
+                + "...' which cannot be resolved; refusing to start rather than fall back to another key"));
+    }
 }

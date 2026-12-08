@@ -35,13 +35,15 @@ public class CashApplicationService {
     private final RecordStores stores;
     private final ConfigApi config;
     private final OrgDirectory org;
+    private final TdsReceivableService tds;
 
-    public CashApplicationService(SubledgerService subledger, PostingApi posting, RecordStores stores, ConfigApi config, OrgDirectory org) {
+    public CashApplicationService(SubledgerService subledger, PostingApi posting, RecordStores stores, ConfigApi config, OrgDirectory org, TdsReceivableService tds) {
         this.subledger = subledger;
         this.posting = posting;
         this.stores = stores;
         this.config = config;
         this.org = org;
+        this.tds = tds;
     }
 
     // ---- receipts -------------------------------------------------------------------------------------------------------------------------
@@ -58,6 +60,7 @@ public class CashApplicationService {
             case "post" -> postReceipt(d, by);
             case "apply" -> apply(d, Data.str(params, "documents"), by);
             case "autoapply" -> autoApply(d, by);
+            case "unapply" -> tds.unapply(d, Data.str(params, "reason"), by);
             default -> d;
         };
     }
@@ -116,11 +119,25 @@ public class CashApplicationService {
         List<Long> ids = new ArrayList<>();
         ids.add(payItemId);
         chosen.forEach(i -> ids.add(i.id()));
-        try { subledger.clear(company, ids, "Cash application " + d.number(), by.username()); }
+        // TDS (WP-02): null while fi.tds.enabled is off, and then nothing below differs from the behaviour before the feature existed
+        TdsReceivableService.Plan plan = tds.onApply(d, company, customer, chosen, payResidual, by);
+        List<Object> before = new ArrayList<>();
+        if (plan != null && plan.deducted()) {
+            ids.addAll(plan.tdsItemIds());
+            for (OpenItem i : subledger.openItems(company, "AR", customer, true)) if (ids.contains(i.id())) before.add(Data.mapOf("item", i.id(), "residualTxn", i.residualTxn(), "residualLocal", i.residualLocal()));
+        }
+        com.alphaxine.alphavyne.fi.internal.domain.Clearing cleared;
+        try { cleared = subledger.clear(company, ids, "Cash application " + d.number() + (plan != null && plan.deducted() ? " with TDS " + plan.entries() : ""), by.username()); }
         catch (com.alphaxine.alphavyne.fi.internal.domain.LedgerException e) { throw new PlatformException.Invalid(e.getMessage()); }
         long unapplied = subledger.openItems(company, "AR", customer, true).stream().filter(i -> i.id() == payItemId).mapToLong(i -> -i.residualTxn()).sum();
         List<Object> apps = d.data().get("applications") instanceof List<?> l ? new ArrayList<>(l) : new ArrayList<>();
-        apps.add(Data.mapOf("documents", chosen.stream().map(OpenItem::entryNumber).toList(), "applied", payResidual - unapplied, "by", by.username()));
+        Map<String, Object> app = Data.mapOf("documents", chosen.stream().map(OpenItem::entryNumber).toList(), "applied", payResidual - unapplied, "by", by.username());
+        if (plan != null && plan.deducted()) {
+            app.put("tdsEntries", plan.entries()); app.put("tdsFiDocuments", plan.fiDocuments()); app.put("tdsDeducted", plan.deductedMinor()); app.put("tdsPosition", plan.position());
+            app.put("clearingId", cleared.id()); app.put("before", before);
+        }
+        if (plan != null && plan.exception() != null) app.put("tdsException", plan.exception());
+        apps.add(app);
         return d.put("unapplied", unapplied).put("applications", apps);
     }
 

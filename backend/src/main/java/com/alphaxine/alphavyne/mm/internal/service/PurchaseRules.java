@@ -31,8 +31,15 @@ public class PurchaseRules {
     private final AuditLog audit;
     private final Clock clock;
     private final ContractConsumption consumption;
+    private final ServiceAccrual accrual;
 
     public PurchaseRules(RecordStores stores, OrgDirectory org, ContractPricing contracts, AuditLog audit, Clock clock) {
+        this(stores, org, contracts, audit, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PurchaseRules(RecordStores stores, OrgDirectory org, ContractPricing contracts, AuditLog audit, Clock clock, ServiceAccrual accrual) {
+        this.accrual = accrual;
         this.stores = stores;
         this.org = org;
         this.contracts = contracts;
@@ -96,6 +103,7 @@ public class PurchaseRules {
             var c = contracts.contract(e.getKey());
             if (c.isPresent()) errors.addAll(consumption.overrun(c.get(), e.getValue(), consumption.ordered(e.getKey(), d.number()), java.util.Map.of()));
         }
+        if (accrual != null) errors.addAll(accrual.validate(d.companyCode(), lines));
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Map<String, Object> m = new LinkedHashMap<>(d.data());
         m.put("lines", lines);

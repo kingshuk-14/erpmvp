@@ -19,7 +19,7 @@ final class FiTaxTypes {
                 .field(Field.enumOf("providerKind", "Service", true, KINDS)).field(Field.enumOf("operation", "Operation", true, "SUBMIT", "CANCEL", "STATUS_CHECK", "FILE"))
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("relatedKind", "Related document kind (free text, for example SD_BILLING)", Type.TEXT, false))
                 .field(new Field("relatedNumber", "Related document number (free text; not checked)", Type.TEXT, false)).field(new Field("note", "Note", Type.TEXT, false))
-                .field(Field.enumOf("delivery", "Delivery (set by the system)", false, NOT_TRANSMITTED, SENT, FAILED)).field(new Field("result", "Outcome reported by the adapter (set by the system)", Type.TEXT, false))
+                .field(Field.enumOf("delivery", "Delivery (set by the system)", false, NOT_TRANSMITTED, SENT, FAILED, NOT_CONFIGURED)).field(new Field("result", "Outcome reported by the adapter (set by the system)", Type.TEXT, false))
                 .field(new Field("summary", "Neutral summary recorded with the request (internal; not a statutory payload)", Type.TEXTAREA, false))
                 .transition(new Transition("retry", "Offer to the adapter again", List.of("RECORDED"), "RECORDED", P_TAXREQ_RETRY)).build();
         DocType in = DocType.of(MODULE, TAXINBOUND, "Inbound tax document (manual capture)").prefix("TI").statuses("CAPTURED", "RECONCILED", "WAIVED").initial("CAPTURED").editable("CAPTURED")

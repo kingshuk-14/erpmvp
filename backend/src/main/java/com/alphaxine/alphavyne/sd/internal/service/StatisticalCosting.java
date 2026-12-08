@@ -25,7 +25,8 @@ public class StatisticalCosting implements QuoteCostingProvider {
         if (all.isEmpty()) return new Suggestion(id(), "NO_HISTORY", 0, 0, 0, 0, 0, "none", "NONE", 0, List.of("No delivered sale of this material with a cost of goods is on record: price it from the conditions or by hand."));
         long wq = 0, wc = 0;
         for (Sale s : all) { wq += s.qtyMilli(); wc += s.unitCost() * s.qtyMilli(); }
-        long cost = Math.round((double) wc / wq);
+        boolean byGrade = r.gradeUnitCost() > 0;
+        long cost = byGrade ? r.gradeUnitCost() : Math.round((double) wc / wq);
         List<Sale> mine = r.customer() == null ? List.of() : all.stream().filter(s -> r.customer().equals(s.customer())).toList();
         boolean own = mine.size() >= 2;
         List<Sale> basis = own ? mine : all;
@@ -38,7 +39,8 @@ public class StatisticalCosting implements QuoteCostingProvider {
         if (target < floor) { target = floor; notes.add("The historical margin is below the configured minimum; the minimum margin is applied."); }
         long price = priceFor(cost, target), low = priceFor(cost, Math.max(p25, floor)), high = priceFor(cost, Math.max(p75, floor));
         notes.add((own ? "Margin of this customer's " + mine.size() + " past sales" : "Margin of all " + all.size() + " past sales") + " averages " + avg / 100.0 + "%.");
-        notes.add("Unit cost is the quantity-weighted average cost of goods of past deliveries. Statistics over history, not a trained model; review before quoting.");
+        if (byGrade) notes.add("Unit cost is the cost rate per hour of grade " + r.grade() + " today; the margin history compares each past sale of the item with the grade cost rate of its own day (quantity read as hours). Statistics over history, not a trained model; review before quoting.");
+        else notes.add("Unit cost is the quantity-weighted average cost of goods of past deliveries. Statistics over history, not a trained model; review before quoting.");
         String conf = all.size() >= 10 ? "HIGH" : all.size() >= 3 ? "MEDIUM" : "LOW";
         return new Suggestion(id(), "OK", price, low, high, cost, price <= 0 ? 0 : (price - cost) * 10_000 / price, own ? "CUSTOMER_HISTORY" : "ALL_HISTORY", conf, all.size(), notes);
     }

@@ -59,7 +59,8 @@ public class EmployeeImporter implements ImportHandler {
                 ImportColumn.opt("manager", "Reports to", "Employee number or legacy id of the manager", ""),
                 ImportColumn.opt("email", "Work email", "", "asha.rao@demo.example"),
                 ImportColumn.opt("workCountry", "Country of work", "Two-letter ISO code", "IN"),
-                ImportColumn.opt("contractEnd", "Contract end", "Required for CONTRACT and CONTINGENT, YYYY-MM-DD", ""));
+                ImportColumn.opt("contractEnd", "Contract end", "Required for CONTRACT and CONTINGENT, YYYY-MM-DD", ""),
+                ImportColumn.opt("grade", "Grade", "The key of the cost rate that values this person's hours (see Cost rates); needed before timesheets can be approved while the margin basis is HOURS", "G2"));
     }
 
     @Override public List<String> keyColumns() { return List.of("legacyId"); }
@@ -74,7 +75,7 @@ public class EmployeeImporter implements ImportHandler {
         h.put("position", r.get("position"));
         h.put("employmentType", r.get("employmentType").toUpperCase(java.util.Locale.ROOT));
         h.put("joiningDate", ImportParse.date(r.get("joiningDate")).toString());
-        for (String c : List.of("department", "email", "workCountry")) if (r.opt(c) != null) h.put(c, r.get(c));
+        for (String c : List.of("department", "email", "workCountry", "grade")) if (r.opt(c) != null) h.put(c, r.get(c));
         if (r.opt("contractEnd") != null) h.put("contractEnd", ImportParse.date(r.get("contractEnd")).toString());
         if (manager != null) h.put("manager", manager);
         return h;

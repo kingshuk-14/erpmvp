@@ -44,4 +44,24 @@ class WiringTest {
         assertEquals(1, ctx.get(IamStore.class).countUsers());
         assertEquals(0, ctx.get(OrgStore.class).list(OrgUnitType.COMPANY_CODE).size());
     }
+
+    /** WP-12: the real bean graph (StartupGuard, JwtConfig, IamConfig) refuses to come up outside the dev profile when a secret is missing. */
+    @Test void theBeanGraphRefusesToStartOutsideDevWithoutSecrets() throws Exception {
+        java.util.Map<String, String> p = HarnessApp.props(false);
+        p.remove("spring.profiles.active");
+        p.remove("alphavyne.auth.jwt-secret");
+        Exception e = org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> HarnessApp.build(mainClasses(), p));
+        String all = String.valueOf(e) + (e.getCause() == null ? "" : e.getCause());
+        assertTrue(all.contains("Refusing to start"), all);
+    }
+
+    @Test void theBeanGraphStartsOutsideDevWhenEverythingIsConfigured() throws Exception {
+        java.util.Map<String, String> p = HarnessApp.props(false);
+        p.put("spring.profiles.active", "json-logs");
+        p.put("alphavyne.auth.mfa.encryption-key", "M2q8Ve4Tn7Xb1Kc9Dz3Fy6Lp0Rw5Hs8U");
+        p.put("alphavyne.auth.jwt-secret", "J7f3kQ9xLm2Vb8Zt4Ry6Wc1Nd5Hp0GsA");
+        p.put("alphavyne.migrations.mode", "skip");
+        p.put("alphavyne.auth.mode", "local");
+        assertTrue(HarnessApp.build(mainClasses(), p).all(Object.class).size() >= 50);
+    }
 }

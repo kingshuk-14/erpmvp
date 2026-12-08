@@ -31,23 +31,32 @@ public class AiAdminService {
                                List<String> dataClasses, String region, String project, String apiVersion, int timeoutSeconds, int maxRetries,
                                int callsPerMinute, long tokensPerDay) {}
 
+    /** What the deployment's egress policy allows (read-only here: it is environment configuration), for the Admin Console. */
+    public record EgressPolicyView(List<String> allowedDataClasses, List<String> blockedDataClasses, boolean overrideActive, List<String> overrideDataClasses, boolean singleExternalProvider,
+                                   String redactionLabel) {}
+
     public record SettingsView(boolean defaultDeny, List<String> kinds, List<String> dataClasses, List<String> useCases, List<ProviderView> providers,
-                               Map<String, String> routes, List<Redactor.Rule> redactionRules, boolean redactionIsDefault) {}
+                               Map<String, String> routes, List<Redactor.Rule> redactionRules, boolean redactionIsDefault, EgressPolicyView egressPolicy) {}
 
     private final AiStore store;
     private final AuditLog audit;
     private final SecretResolver secrets;
+    private final AiEgressPolicy policy;
 
-    public AiAdminService(AiStore store, AuditLog audit, SecretResolver secrets) {
+    public AiAdminService(AiStore store, AuditLog audit, SecretResolver secrets, AiEgressPolicy policy) {
         this.store = store;
         this.audit = audit;
         this.secrets = secrets;
+        this.policy = policy;
     }
+
+    public AiEgressPolicy policy() { return policy; }
 
     public SettingsView view() {
         boolean custom = store.setting(RULES_KEY).isPresent();
         return new SettingsView(true, new ArrayList<>(new TreeSet<>(KINDS)), AiEgress.DATA_CLASSES, USE_CASES,
-                store.providers().stream().map(this::view).toList(), store.routes(), rules(), !custom);
+                store.providers().stream().map(this::view).toList(), store.routes(), rules(), !custom,
+                new EgressPolicyView(new ArrayList<>(policy.allowedClasses()), policy.blockedClassesView(), policy.overrideActive(), new ArrayList<>(policy.overrideClasses()), true, AiEgressPolicy.REDACTION_LABEL));
     }
 
     private ProviderView view(AiStore.Provider p) {
@@ -69,9 +78,9 @@ public class AiAdminService {
         String cred = in.credentialRef() == null ? "" : in.credentialRef().replace(" ", "");
         if (!CRED.matcher(cred).matches()) errors.add("Credentials are never entered here: give environment variable references such as env:OPENAI_API_KEY (comma separated for several).");
         if (endpoint != null) {
-            String low = endpoint.toLowerCase();
-            boolean ok = low.startsWith("https://") || (kind.equals("OPENAI_COMPATIBLE") && low.startsWith("http://"));
-            if (!ok) errors.add(kind.equals("OPENAI_COMPATIBLE") ? "Endpoint must start with https:// (or http:// for a model server on your own network)." : "Endpoint must start with https://.");
+            String why = policy.endpointProblem(endpoint);
+            if (why != null) errors.add(why);
+            else if (!kind.equals("OPENAI_COMPATIBLE") && !endpoint.toLowerCase().startsWith("https://")) errors.add("Endpoint must start with https://.");
         }
         if ((kind.equals("OPENAI_COMPATIBLE") || kind.equals("AZURE_OPENAI")) && endpoint == null) errors.add("Endpoint is required for this provider kind.");
         if (!kind.equals("OPENAI_COMPATIBLE") && cred.isBlank()) errors.add("A credential reference is required for this provider kind.");
@@ -79,7 +88,9 @@ public class AiAdminService {
         if (kind.equals("GOOGLE_VERTEX") && blank(in.project()) == null) errors.add("Google project id is required for Vertex AI.");
         Set<String> classes = new TreeSet<>();
         if (in.dataClasses() != null) for (String c : in.dataClasses()) {
-            if (!AiEgress.DATA_CLASSES.contains(c)) errors.add("Unknown data class: " + c); else classes.add(c);
+            if (!AiEgress.DATA_CLASSES.contains(c)) errors.add("Unknown data class: " + c);
+            else if (!policy.allows(c)) errors.add(c + " is blocked by the AI egress policy (only BUSINESS_DATA may leave the network). It can only be allowed by the deployment setting AI_EGRESS_OVERRIDE_DATA_CLASSES, which is logged.");
+            else classes.add(c);
         }
         int timeout = range(errors, "Timeout (seconds)", in.timeoutSeconds(), 30, 1, 300);
         int retries = range(errors, "Retries", in.maxRetries(), 2, 0, 5);
@@ -97,8 +108,9 @@ public class AiAdminService {
         AiStore.Provider n = new AiStore.Provider(id, kind, enabled, endpoint, in.model().trim(), cred, classes, blank(in.region()), blank(in.project()),
                 blank(in.apiVersion()), timeout, retries, cpm, tpd);
         store.saveProvider(n);
+        Set<String> viaOverride = policy.reliesOnOverride(classes);
         audit.record(AuditEvent.of(actor, "ai", old == null ? "PROVIDER_CREATED" : "PROVIDER_CHANGED", "ai_provider", id).withBefore(old == null ? null : snap(old)).withAfter(snap(n))
-                .withDetail(reapprove ? "destination or credential changed: provider switched off, enable it again" : null));
+                .withDetail((reapprove ? "destination or credential changed: provider switched off, enable it again" : "") + (viaOverride.isEmpty() ? "" : "; POLICY OVERRIDE: " + String.join(",", viaOverride) + " allowed only by AI_EGRESS_OVERRIDE_DATA_CLASSES")));
         return view(n);
     }
 
@@ -106,6 +118,15 @@ public class AiAdminService {
     public ProviderView setEnabled(String id, boolean enabled, String actor) {
         AiStore.Provider p = store.provider(id).orElseThrow(() -> new PlatformException.NotFound("Provider not found."));
         if (enabled && p.dataClasses().isEmpty()) throw new PlatformException.Invalid("Choose at least one data class this provider may receive before enabling it.");
+        if (enabled) {
+            Set<String> blocked = policy.blocked(p.dataClasses());
+            if (!blocked.isEmpty()) throw new PlatformException.Invalid("Provider '" + id + "' is configured for " + String.join(", ", blocked) + ", which the AI egress policy blocks. Remove the class before enabling.");
+            String why = policy.endpointProblem(p.endpoint());
+            if (why != null) throw new PlatformException.Invalid(why);
+            for (AiStore.Provider other : store.providers()) {
+                if (!other.id().equals(id) && other.enabled()) throw new PlatformException.Invalid("Only one external AI provider may be enabled (policy: BUSINESS_DATA goes to one provider only); '" + other.id() + "' is enabled. Disable it first.");
+            }
+        }
         AiStore.Provider n = new AiStore.Provider(p.id(), p.kind(), enabled, p.endpoint(), p.model(), p.credentialRef(), p.dataClasses(), p.region(), p.project(),
                 p.apiVersion(), p.timeoutSeconds(), p.maxRetries(), p.callsPerMinute(), p.tokensPerDay());
         store.saveProvider(n);

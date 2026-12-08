@@ -1,5 +1,6 @@
 package com.alphaxine.alphavyne.fi.internal.config;
 
+import com.alphaxine.alphavyne.fi.api.FiTds;
 import com.alphaxine.alphavyne.platform.config.api.ConfigKeyProvider;
 import com.alphaxine.alphavyne.platform.config.api.ConfigKeySpec;
 import java.util.List;
@@ -38,6 +39,29 @@ public class FiConfigKeys implements ConfigKeyProvider {
                         "Tax engine: rounding of each tax component of each line to whole minor units: HALF_UP, HALF_EVEN, UP or DOWN. An arithmetic default, NOT a statutory rule: the tax reviewer must confirm it and whether rounding is per line or per document (approval A-700).", "HALF_UP"),
                 new ConfigKeySpec(com.alphaxine.alphavyne.fi.api.FiTax.CFG_TRANSMISSION, ConfigKeySpec.ValueType.BOOLEAN,
                         "Tax service requests: offer a recorded request (e-invoice, e-way bill, return filing) to the installed adapter. Off by default (default-deny); the shipped adapters are stubs that transmit nothing and open no connection either way (approvals A-03, A-17, A-700).", false),
+                new ConfigKeySpec(FiTds.CFG_ENABLED, ConfigKeySpec.ValueType.BOOLEAN,
+                        "TDS (set per company code or for all): when on, a customer receipt that is short by the amount a withholding deduction accounts for clears the invoice and books the deduction as a receivable from the government; with no signed TDS code nothing happens. Off by default: the ledger is then exactly as without the feature. No rate ships; the signed table is reference data (kind TDSCODE).", false),
+                new ConfigKeySpec(FiTds.CFG_PAYABLE_ENABLED, ConfigKeySpec.ValueType.BOOLEAN,
+                        "TDS payable (set per company code or for all): when on, a payment run withholds tax from a vendor payment that crosses the threshold of the vendor's TDS code (Dr payable gross, Cr bank net, Cr TDS payable), "
+                                + "keeps the challan register and can be reversed. Off by default: payment runs behave exactly as before. Independent of fi.tds.enabled (the receivable side).", false),
+                new ConfigKeySpec(FiTds.CFG_BASE_EXCLUDES_TAX, ConfigKeySpec.ValueType.BOOLEAN,
+                        "TDS: for a code whose base rule is EX_GST, exclude the tax shown separately on the invoice from the base. When the split of an invoice is unknown the deduction is refused, not guessed.", true),
+                new ConfigKeySpec(FiTds.CFG_TOL_MINOR, ConfigKeySpec.ValueType.NUMBER,
+                        "TDS: absolute tolerance (minor units) between the actual short payment and the expected deduction; the greater of this and the relative tolerance applies. Outside it nothing is written off and an exception is raised.", 100L),
+                new ConfigKeySpec(FiTds.CFG_TOL_BP, ConfigKeySpec.ValueType.NUMBER,
+                        "TDS: relative tolerance in basis points of the invoice residual (the greater of the two tolerances applies).", 10L),
+                new ConfigKeySpec(FiTds.CFG_HIGHER_RATE_NO_PAN_BP, ConfigKeySpec.ValueType.NUMBER,
+                        "TDS payable: the rate in basis points to withhold when the payee has not furnished a PAN. UNSET (default) means refuse to deduct and raise an exception. Never defaults to the normal rate. The figure is a rate the chartered accountant supplies (approval A-720).", null),
+                new ConfigKeySpec(FiTds.CFG_AUTO_WRITEOFF, ConfigKeySpec.ValueType.BOOLEAN,
+                        "MUST STAY FALSE. Automatic write-off of a short payment is not supported; if this is switched on, TDS handling and write-offs refuse to run until it is switched off again.", false),
+                new ConfigKeySpec(FiTds.CFG_RECON_TOLERANCE, ConfigKeySpec.ValueType.NUMBER,
+                        "TDS Form 26AS reconciliation: the largest difference (minor units) between a deduction and an imported 26AS row that still counts as a match. 0 = exact.", 0L),
+                new ConfigKeySpec(FiTds.CFG_ROUND_TO_MINOR, ConfigKeySpec.ValueType.NUMBER,
+                        "TDS: round each computed deduction to a multiple of this many minor units (half up). 1 = to the minor unit. Whether the deduction is rounded to whole major units is a rule for the chartered accountant to set (approval A-721).", 1L),
+                new ConfigKeySpec(FiTds.CFG_TAX_YEAR_START_MONTH, ConfigKeySpec.ValueType.NUMBER,
+                        "Month number (1-12) in which a tax year starts. Tax years and quarters are labelled from it (for example 2026-27, Q1). The default is the specification's definition of the tax year.", 4L),
+                new ConfigKeySpec(FiTds.CFG_PERIOD_LABEL, ConfigKeySpec.ValueType.STRING,
+                        "How business periods are labelled in tax reports: tax_year (the 1 April - 31 March tax year of the specification). Replaces FY / AY labels in the TDS screens.", "tax_year"),
                 new ConfigKeySpec(com.alphaxine.alphavyne.fi.api.FiTax.CFG_RECON_TOLERANCE, ConfigKeySpec.ValueType.NUMBER,
                         "Inbound tax document reconciliation: the largest difference (minor units) between the captured net or tax amount and the booked one that still counts as matching. 0 = exact.", 0L));
     }

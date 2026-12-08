@@ -24,7 +24,7 @@ export function Profitability() {
   const q = useQuery(() => co.profitability(f), [f.company, f.by, f.then, f.from, f.to]);
   return (
     <>
-      <PageHeader title="Profitability analysis" subtitle="Contribution margin = revenue - cost of goods sold - project cost, from posted billing documents, credit memos, project invoices and project cost bookings. Pick a second dimension for a heat-map." />
+      <PageHeader title="Profitability analysis" subtitle="Contribution margin = revenue - cost of goods sold - project cost - labour cost (approved timesheet hours at the cost rate of the employee grade, while the margin basis is HOURS), from posted billing documents, credit memos, project invoices, project cost bookings and approved timesheets. Pick a second dimension for a heat-map." />
       <Card><div className="form-grid" role="group" aria-label="Filter">
         <label>Company code<input value={f.company} onChange={set('company')} /></label>
         <label>Analyse by<select aria-label="Analyse by" value={f.by} onChange={set('by')}>{DIMS.map((d) => <option key={d}>{d}</option>)}</select></label>
@@ -34,11 +34,13 @@ export function Profitability() {
       </div></Card>
       <Async q={q}>{(r) => (
         <>
-          {r.totals.map((t) => <p key={t.currency} role="status" data-testid="profit-total">{t.currency}: revenue {money(t.revenue)}, cost of goods {money(t.cogs)}, project cost {money(t.projectCost)}, contribution margin <strong>{money(t.margin)}</strong> ({pct(t.marginBp)}).</p>)}
+          {(r.warnings ?? []).map((w, i) => <p key={i} role="alert" data-testid="profit-warning">{w}</p>)}
+          <p role="note" data-testid="profit-basis">Margin basis: {r.basis ?? 'GOODS'}.</p>
+          {r.totals.map((t) => <p key={t.currency} role="status" data-testid="profit-total">{t.currency}: revenue {money(t.revenue)}, cost of goods {money(t.cogs)}, project cost {money(t.projectCost)}, labour {money(t.labour ?? 0)}, contribution margin <strong>{money(t.margin)}</strong> ({pct(t.marginBp)}).</p>)}
           <Card title={`By ${r.by}`}>
             {r.rows.length === 0 ? <Empty>No sales or project cost in this selection.</Empty> : (
-              <table className="tbl compact" aria-label="Profitability"><thead><tr><th>{r.by}</th><th>Currency</th><th className="r">Revenue</th><th className="r">Cost of goods</th><th className="r">Project cost</th><th className="r">Margin</th><th className="r">Margin %</th></tr></thead>
-                <tbody>{r.rows.map((x) => <tr key={x.currency + x.key}><td className="mono">{x.key}</td><td>{x.currency}</td><td className="r num">{money(x.revenue)}</td><td className="r num">{money(x.cogs)}</td><td className="r num">{money(x.projectCost)}</td><td className="r num">{money(x.margin)}</td><td className="r">{pct(x.marginBp)}</td></tr>)}</tbody></table>
+              <table className="tbl compact" aria-label="Profitability"><thead><tr><th>{r.by}</th><th>Currency</th><th className="r">Revenue</th><th className="r">Cost of goods</th><th className="r">Project cost</th><th className="r">Labour</th><th className="r">Margin</th><th className="r">Margin %</th></tr></thead>
+                <tbody>{r.rows.map((x) => <tr key={x.currency + x.key}><td className="mono">{x.key}</td><td>{x.currency}</td><td className="r num">{money(x.revenue)}</td><td className="r num">{money(x.cogs)}</td><td className="r num">{money(x.projectCost)}</td><td className="r num">{money(x.labour ?? 0)}</td><td className="r num">{money(x.margin)}</td><td className="r">{pct(x.marginBp)}</td></tr>)}</tbody></table>
             )}
           </Card>
           {r.cells && <HeatMap r={r} />}

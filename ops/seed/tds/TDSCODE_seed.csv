@@ -1,0 +1,7 @@
+code,name,itAct2025Ref,legacySection1961,natureCode,formRef,rateBp,thresholdSingleMinor,thresholdAggregateMinor,thresholdBasis,baseRule,effectiveFrom,effectiveTo,companyCode,tdsPayableAccountKey,tdsReceivableAccountKey,signOffName,signOffDate
+TDS-C-IND,Contract / sub-contract work - payee individual or HUF,393(1) Table Sl.6(i),194C,NS01,Form 131,100,3000000,10000000,SINGLE_OR_AGGREGATE,EX_GST,2026-04-01,,,,,,
+TDS-C-OTH,Contract / sub-contract work - any other payee,393(1) Table Sl.6(i),194C,NS01,Form 131,200,3000000,10000000,SINGLE_OR_AGGREGATE,EX_GST,2026-04-01,,,,,,
+TDS-J-PROF,Fees for professional services,393(1) Table Sl.6(iii),194J,NS02,Form 131,1000,5000000,5000000,AGGREGATE,EX_GST,2026-04-01,,,,,,
+TDS-J-TECH,Fees for technical services / specified royalty,393(1) Table Sl.6(iii),194J,NS03,Form 131,200,5000000,5000000,AGGREGATE,EX_GST,2026-04-01,,,,,,
+TDS-J-DIR,Director fees / remuneration (not salary),393(1) Table Sl.6(iii),194J,NS02,Form 131,1000,0,0,ANY,EX_GST,2026-04-01,,,,,,
+TDS-Q-GOODS,Purchase of goods,393(1) Table Sl.8(ii),194Q,NS12,Form 131,10,0,50000000,AGGREGATE,EX_GST,2026-04-01,,,,,,

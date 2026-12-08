@@ -45,7 +45,7 @@ class CoProfitPlanTest {
     @SuppressWarnings("unchecked")
     void contributionMarginByCustomerChannelProductAndProjectFromBillingCogsAndProjectCosts() {
         SalesExtFixture f = new SalesExtFixture();   // unit cost of goods 40.00
-        ProfitabilityService svc = new ProfitabilityService(List.of(new SalesProfitabilitySource(f.e.p.records()), new ProjectProfitabilitySource(f.e.p.records())));
+        ProfitabilityService svc = f.e.profitability;
         Doc b1 = sellAndBill(f, f.customer, "ONLINE", 10, 8_000L);   // revenue 80,000, cogs 40,000
         sellAndBill(f, f.other, null, 10, 5_000L);                    // revenue 50,000, cogs 40,000, channel DIRECT
         // return 2 pieces of the first sale and credit them: revenue -16,000, cogs -8,000

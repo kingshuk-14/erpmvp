@@ -81,6 +81,8 @@ class HcmScenarioTest {
         assertThrows(PlatformException.Invalid.class, () -> f.e.create("hcm", HcmDocTypes.TIMESHEET, h, List.of(ErpEnv.m("date", "2026-11-17", "hours", 1L, "activity", "A"))), "one per week");
         f.e.act("hcm", HcmDocTypes.TIMESHEET, t.number(), "submit", f.annaUser);
         assertThrows(PlatformException.Forbidden.class, () -> f.e.act("hcm", HcmDocTypes.TIMESHEET, t.number(), "approve", f.annaUser));
+        assertThrows(PlatformException.Invalid.class, () -> f.e.act("hcm", HcmDocTypes.TIMESHEET, t.number(), "approve", f.e.user), "WP-04: no grade on the employee, no approval while the margin basis is HOURS");
+        f.e.engine.update("hcm", HcmDocTypes.EMPLOYEE, f.anna.number(), ErpEnv.m("name", "Anna (demo)", "companyCode", "1000", "costCentre", "CC-1", "position", "Staff", "grade", "G2", "employmentType", "PERMANENT", "joiningDate", "2025-04-01", "userName", "anna", "manager", f.boss.number()), List.of(), f.anna.version(), f.e.user);
         assertEquals("APPROVED", f.e.act("hcm", HcmDocTypes.TIMESHEET, t.number(), "approve", f.e.user).status());
         Map<String, Object> chart = f.e.people.orgChart("1000");
         assertEquals(3L, ((Number) chart.get("total")).longValue());

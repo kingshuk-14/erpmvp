@@ -333,7 +333,7 @@ export default function PmApp() {
   return (
     <RequireAuth permission="pm.module.access">
       <Routes>
-        <Route element={<ModuleShell title="Plant Maintenance (PM)" tag="Equipment, plans, notifications, maintenance orders" nav={NAV} />}>
+        <Route element={<ModuleShell title="Plant Maintenance (PM)" tag="Equipment, plans, notifications, maintenance orders" module="pm" nav={NAV} />}>
           <Route index element={<Navigate to="costs" replace />} />
           <Route path="costs" element={<Costs />} />
           <Route path="due" element={<Due />} />

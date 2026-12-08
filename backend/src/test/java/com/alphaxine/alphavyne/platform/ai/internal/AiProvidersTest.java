@@ -230,7 +230,7 @@ class AiProvidersTest {
 
     private Rig rig() {
         InMemoryAiStore store = new InMemoryAiStore();
-        AiAdminService admin = new AiAdminService(store, env.audit, SECRETS);
+        AiAdminService admin = new AiAdminService(store, env.audit, SECRETS, new AiEgressPolicy("PERSONAL_DATA,FINANCIAL_DATA", "localhost"));
         AiRouter router = new AiRouter(store, List.of(new StubProvider()), env.config, transport, SECRETS, env.clock);
         AiGatewayTest.FakeTrialBalance tb = new AiGatewayTest.FakeTrialBalance();
         return new Rig(store, admin, new AiGateway(List.of(tb), router, new AiEgress(admin, store, env.audit, env.clock), env.config, env.audit, env.clock), tb);

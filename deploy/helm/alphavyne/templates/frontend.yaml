@@ -21,6 +21,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - { name: BACKEND_URL, value: "http://{{ include "avb.fullname" . }}-backend:8080" }
+            - { name: IDP_ORIGIN, value: {{ .Values.auth.oidc.idpOrigin | quote }} }
           ports: [{ name: http, containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
           livenessProbe:  { httpGet: { path: /healthz, port: http }, periodSeconds: 20 }

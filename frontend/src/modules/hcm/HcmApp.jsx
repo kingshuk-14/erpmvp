@@ -127,7 +127,7 @@ function MySpace() {
             <div><dt>Manager</dt><dd>{profile.data.managerName ?? 'none'}</dd></div><div><dt>Direct reports</dt><dd>{profile.data.directReports}</dd></div>
             <div><dt>Open tasks</dt><dd>{profile.data.openTasks}</dd></div>
           </dl>
-          <Table label="My leave balance" rows={profile.data.leaveBalance} cols={[['name', 'Leave type'], ['entitled', 'Per year', 'r'], ['accrued', 'Accrued', 'r'], ['carriedIn', 'Carried over', 'r'], ['taken', 'Taken', 'r'], ['pending', 'Waiting', 'r'], ['available', 'Available', 'r']]} />
+          <Table label="My leave balance" rows={profile.data.leaveBalance} cols={[['name', 'Leave type', '', (x) => <>{x.name}{x.demo && <> <Badge tone="orange">DEMO</Badge></>}</>], ['entitled', 'Per year', 'r'], ['accrued', 'Accrued', 'r'], ['carriedIn', 'Carried over', 'r'], ['taken', 'Taken', 'r'], ['pending', 'Waiting', 'r'], ['available', 'Available', 'r']]} />
           <ContactEditor profile={profile.data} onSaved={() => { setSaved('Contact data saved.'); setBump((b) => b + 1); }} />
           <div className="actions"><Link className="btn" to={`${R}/leaverequest/new`}>Request leave</Link><Link className="btn" to={`${R}/timesheet/new`}>New timesheet</Link><Link className="btn" to={`${R}/feedback/new`}>Give feedback</Link><Link className="btn" to={`${R}/goal/new`}>New goal</Link></div>
         </Card>
@@ -156,7 +156,7 @@ function BalanceExtras({ doc }) {
       <Card title="Leave balance this year">
         <Async q={q}>{(r) => (
           <table className="tbl compact" aria-label="Leave balance"><thead><tr><th>Leave type</th><th className="r">Per year</th><th className="r">Accrued</th><th className="r">Carried over</th><th className="r">Taken</th><th className="r">Waiting for approval</th><th className="r">Available</th></tr></thead>
-            <tbody>{r.rows.map((x) => <tr key={x.leaveType}><td>{x.name} <span className="mono">({x.leaveType})</span></td><td className="r">{x.entitled}</td><td className="r">{x.accrued}</td><td className="r">{x.carriedIn}</td><td className="r">{x.taken}</td><td className="r">{x.pending}</td><td className="r">{x.available}</td></tr>)}</tbody></table>
+            <tbody>{r.rows.map((x) => <tr key={x.leaveType}><td>{x.name} <span className="mono">({x.leaveType})</span>{x.demo && <> <Badge tone="orange" title="Demo record: excluded from statutory reports">DEMO</Badge></>}</td><td className="r">{x.entitled}</td><td className="r">{x.accrued}</td><td className="r">{x.carriedIn}</td><td className="r">{x.taken}</td><td className="r">{x.pending}</td><td className="r">{x.available}</td></tr>)}</tbody></table>
         )}</Async>
       </Card>
       {gaps.data?.length > 0 && <Card title="Competency gaps against the position"><Table label="Competency gaps" rows={gaps.data} cols={[['competency', 'Competency'], ['required', 'Required', 'r'], ['current', 'Current', 'r'], ['gap', 'Gap', 'r']]} /></Card>}

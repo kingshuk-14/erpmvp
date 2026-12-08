@@ -26,7 +26,7 @@ public class SalesExtEnv extends ErpEnv {
 
     public SalesExtEnv(Parts p) {
         super(p);
-        costing = new com.alphaxine.alphavyne.sd.internal.service.QuoteCostingService(p.records(), p.config(), List.of(new com.alphaxine.alphavyne.sd.internal.service.StatisticalCosting()));
+        costing = new com.alphaxine.alphavyne.sd.internal.service.QuoteCostingService(p.records(), p.config(), List.of(new com.alphaxine.alphavyne.sd.internal.service.StatisticalCosting()), costRates, p.clock());
         crmAccounts = new com.alphaxine.alphavyne.crm.internal.service.CrmAccountService(engine, accountLinks, p.config(), receivables, p.clock());
         attribution = new com.alphaxine.alphavyne.crm.internal.service.CampaignAttribution(engine);
         scheduleFlows = new com.alphaxine.alphavyne.mm.internal.service.ScheduleFlows(engine, sourcing, p.clock());
@@ -57,7 +57,9 @@ public class SalesExtEnv extends ErpEnv {
     public static SalesExtEnv inMemory() {
         com.alphaxine.alphavyne.fi.FiEnv fi = new com.alphaxine.alphavyne.fi.FiEnv().company("1000", "INR", null, 2026);
         SalesExtEnv e = new SalesExtEnv(ErpEnv.inMemoryParts(fi));
+        e.ledgerHead = () -> { var h = fi.store.lockHead("1000"); return h.lastSeq() + ":" + h.lastHash(); };
         e.ledgerBalance = a -> fi.reports.trialBalance("1000", com.alphaxine.alphavyne.fi.internal.domain.Ledger.IND_AS, null, null, false).rows().stream().filter(r -> r.code().equals(a)).mapToLong(r -> r.debit() - r.credit()).sum();
+        e.ledgerHead = () -> { var h = fi.store.lockHead("1000"); return h.lastSeq() + ":" + h.lastHash(); };
         return e;
     }
 }

@@ -36,24 +36,30 @@ frontend:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 128Mi }
 
-# Managed PostgreSQL 16 (RDS, Cloud SQL, Azure Database for PostgreSQL, or your own). The pgvector extension must be allowed by the service.
+# Managed PostgreSQL 16 (AWS RDS in ap-south-1, or your own on-prem PostgreSQL; one deployment target, see docs/DEPLOYMENT.md). The pgvector extension must be allowed by the service.
+# Two database users (WP-12, A-246; create them with deploy/postgres/roles.sql): `user` is DML-only and is what the replicas use; `migrationUser` can run DDL
+# and is used ONLY by the migration Job. The back end refuses to start if its own user can run DDL.
 database:
   url: "jdbc:postgresql://CHANGE-ME:5432/alphavyne?sslmode=require"
-  user: alphavyne
-  existingSecret: alphavyne-db          # must contain key DB_PASSWORD
+  user: alphavyne_app
+  existingSecret: alphavyne-db          # must contain key DB_PASSWORD (the runtime user's password)
   passwordKey: DB_PASSWORD
+  migrationUser: alphavyne_migrator
+  migrationExistingSecret: alphavyne-db-migrate   # must contain key DB_PASSWORD (the migration user's password)
+  migrationPasswordKey: DB_PASSWORD
 
-# Schema migrations. "job": a Helm pre-install/pre-upgrade Job runs them once (replicas then start with MIGRATIONS_MODE=skip).
-# "onStart": every replica migrates at start-up (Flyway serialises through a PostgreSQL advisory lock; fine for small installs).
+# Schema migrations. Only "job" is accepted: a Helm pre-install/pre-upgrade Job runs them once as the migration user (replicas start with MIGRATIONS_MODE=skip
+# as the DML-only user). The old "onStart" mode was removed: the application refuses it outside the dev profile (WP-12).
 migrations:
   mode: job
   backoffLimit: 1
 
 auth:
-  mode: oidc                            # oidc (recommended; required for more than one replica with asymmetric keys) | local
+  mode: oidc                            # oidc | local. local (HS256 tokens) is accepted only for ONE replica, no HPA, and not internet-facing (chart refuses otherwise; the back end refuses too)
   existingSecret: alphavyne-app         # keys: JWT_SECRET (>=32 chars, same on every replica), BOOTSTRAP_ADMIN_PASSWORD, MFA_ENCRYPTION_KEY, CONFIG_TRANSPORT_KEY
   oidc:
     issuer: ""                          # e.g. https://login.example.com/realms/alphavyne
+    idpOrigin: ""                       # ORIGIN of the IdP for the front end's Content-Security-Policy, e.g. https://login.example.com (no path, no wildcard); empty = nothing added
     jwksUri: ""
     audience: "alphavyne-api"
     usernameClaim: preferred_username
@@ -88,6 +94,7 @@ serviceAccount:
   annotations: {}                       # EKS: eks.amazonaws.com/role-arn ; GKE: iam.gke.io/gcp-service-account
 
 ingress:
+  internetFacing: true                  # set false only for an internal-only installation; with auth.mode=local the chart and the back end refuse true
   enabled: true
   className: nginx
   host: erp.example.com

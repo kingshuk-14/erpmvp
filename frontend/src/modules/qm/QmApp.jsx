@@ -406,7 +406,7 @@ export default function QmApp() {
   return (
     <RequireAuth permission="qm.module.access">
       <Routes>
-        <Route element={<ModuleShell title="Quality Management (QM)" tag="Inspection plans, lots, usage decision, non-conformance" nav={NAV} />}>
+        <Route element={<ModuleShell title="Quality Management (QM)" tag="Inspection plans, lots, usage decision, non-conformance" module="qm" nav={NAV} />}>
           <Route index element={<Navigate to="overview" replace />} />
           <Route path="overview" element={<Overview />} />
           <Route path="receipt" element={<ReceiptLot />} />

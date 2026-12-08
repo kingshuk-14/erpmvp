@@ -14,6 +14,12 @@ public interface TaxProvider {
 
     Result submit(Request request);
 
+    /** WP-16: false for a placeholder adapter that is connected to nothing; the request then ends NOT_CONFIGURED (never a reference number) and the result names {@link #missingApprovals()}. */
+    default boolean configured() { return true; }
+
+    /** Approval ids that must be decided before a real adapter exists (shown with the NOT_CONFIGURED state). */
+    default String missingApprovals() { return ""; }
+
     record Request(String requestNumber, String kind, String operation, String companyCode, String relatedKind, String relatedNumber, String note) {}
 
     /** @param transmitted true only if the external service accepted the request; {@code reference} is that service's id for it. */

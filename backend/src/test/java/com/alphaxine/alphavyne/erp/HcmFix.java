@@ -13,7 +13,17 @@ import java.util.Set;
 
 /** Shared fixture of the HCM scenario tests: demo-labelled people and configuration over the real services with in-memory stores. */
 final class HcmFix {
-    final ErpEnv e = ErpEnv.inMemory();
+    final ErpEnv e;
+
+    HcmFix() { e = ErpEnv.inMemory(); }
+
+    /** With a fixed clock, for tests of accrual as of a date. */
+    HcmFix(java.time.Clock clock) { e = ErpEnv.inMemory(clock); }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> row(Map<String, Object> bal, String type) {
+        return ((java.util.List<Map<String, Object>>) bal.get("rows")).stream().filter(r -> type.equals(r.get("leaveType"))).findFirst().orElseThrow();
+    }
 
     static Map<String, Object> m(Object... kv) { return ErpEnv.m(kv); }
 

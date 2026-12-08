@@ -532,7 +532,7 @@ export default function PlmApp() {
   return (
     <RequireAuth permission="plm.module.access">
       <Routes>
-        <Route element={<ModuleShell title="Product Lifecycle (PLM)" tag="Product structures, versions, engineering change" nav={NAV} />}>
+        <Route element={<ModuleShell title="Product Lifecycle (PLM)" tag="Product structures, versions, engineering change" module="plm" nav={NAV} />}>
           <Route index element={<Navigate to="bom" replace />} />
           <Route path="where-used" element={<WhereUsed />} />
           <Route path="effectivity" element={<Effectivity />} />

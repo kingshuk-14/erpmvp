@@ -1,5 +1,7 @@
 package com.alphaxine.alphavyne.platform.iam.internal;
 
+import com.alphaxine.alphavyne.platform.common.deploy.DeploymentGuard;
+import com.alphaxine.alphavyne.platform.secrets.api.SecretRefs;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -24,19 +26,31 @@ public class IamConfig {
                 split(amr), split(acr), mfaIssuer);
     }
 
-    /** Encrypts TOTP seeds at rest. Key material: MFA_ENCRYPTION_KEY, else derived from JWT_SECRET, else random per start (all with a warning). */
+    /**
+     * Encrypts TOTP seeds at rest. Key material: MFA_ENCRYPTION_KEY (literal or secret reference). Outside the {@code dev} profile it is mandatory:
+     * the derived-from-JWT_SECRET and random-per-start fallbacks exist only in {@code dev} (WP-12, A-09).
+     */
     @Bean
-    public SecretCipher secretCipher(@Value("${alphavyne.auth.mfa.encryption-key:}") String key,
-                                     @Value("${alphavyne.auth.jwt-secret:}") String jwtSecret) {
+    public SecretCipher secretCipher(@Value("${alphavyne.auth.mfa.encryption-key:}") String rawKey, @Value("${alphavyne.auth.jwt-secret:}") String rawJwtSecret,
+                                     @Value("${spring.profiles.active:}") String profiles, SecretRefs refs) {
+        return secretCipher(SecretRefs.resolveConfigured(refs, "MFA_ENCRYPTION_KEY", rawKey), SecretRefs.resolveConfigured(refs, "JWT_SECRET", rawJwtSecret),
+                DeploymentGuard.parseProfiles(profiles));
+    }
+
+    static SecretCipher secretCipher(String key, String jwtSecret, java.util.Set<String> profiles) {
         org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(IamConfig.class);
-        if (key != null && key.length() >= 32) return new SecretCipher(key);
+        if (DeploymentGuard.secretProblem("MFA_ENCRYPTION_KEY", key) == null) return new SecretCipher(key);
+        if (!DeploymentGuard.isDev(profiles)) {
+            throw new IllegalStateException("Refusing to start: " + DeploymentGuard.secretProblem("MFA_ENCRYPTION_KEY", key)
+                    + ". Deriving it from JWT_SECRET or using a random key exists only in the 'dev' profile.");
+        }
         if (jwtSecret != null && jwtSecret.length() >= 32) {
-            log.warn("MFA_ENCRYPTION_KEY not set (>= 32 chars): the MFA seed encryption key is derived from JWT_SECRET. Set MFA_ENCRYPTION_KEY so rotating the JWT secret does not lock users out of MFA.");
+            log.warn("MFA_ENCRYPTION_KEY not set (dev profile): the MFA seed encryption key is derived from JWT_SECRET.");
             return new SecretCipher("mfa-seed-key:" + jwtSecret);
         }
         byte[] r = new byte[48];
         new java.security.SecureRandom().nextBytes(r);
-        log.warn("Neither MFA_ENCRYPTION_KEY nor JWT_SECRET is set: MFA seeds are encrypted with a random key and become unreadable after a restart. Configure MFA_ENCRYPTION_KEY.");
+        log.warn("Neither MFA_ENCRYPTION_KEY nor JWT_SECRET is set (dev profile): MFA seeds are encrypted with a random key and become unreadable after a restart.");
         return new SecretCipher(java.util.Base64.getEncoder().encodeToString(r));
     }
 

@@ -31,7 +31,7 @@ public class InMemoryDeterminationStore implements DeterminationStore {
         try {
             StringBuilder all = new StringBuilder();
             try (var files = Files.list(Path.of("src/main/resources/db/migration/fi"))) {
-                for (Path f : (Iterable<Path>) files.filter(x -> x.getFileName().toString().matches("V[2-9]__.*\\.sql")).sorted()::iterator) all.append(Files.readString(f)).append('\n');
+                for (Path f : (Iterable<Path>) files.filter(x -> x.getFileName().toString().matches("V([2-9]|[1-9][0-9])__.*\\.sql")).sorted()::iterator) all.append(Files.readString(f)).append('\n');
             }
             String sql = all.toString();
             Matcher ev = Pattern.compile("^ \\('([A-Z_]+)',\\s*'([^']*)'\\)[,;]\\s*$", Pattern.MULTILINE).matcher(sql);

@@ -1,6 +1,9 @@
 // OIDC authorization code flow with PKCE (RFC 7636) for the single-page app. No client secret, no implicit flow, no third-party library.
 // The API accepts the IdP's ACCESS token as the bearer token (resource-server mode); there is no refresh token in a browser, so when the
 // token expires the user signs in again. State and PKCE verifier live in sessionStorage for the duration of the redirect only.
+// WP-12 (A-61, A-242): the app never asks for or keeps a refresh token (offline_access is stripped from the scope, a refresh_token in the token response is
+// dropped on the floor), and when the server lists acr values the authorization request carries them (acr_values) so the IdP performs a STEP-UP for this
+// sign-in; the API then accepts only a token whose "acr" is one of them. The session token lives in sessionStorage (see session.js), never in localStorage.
 const KEY = 'alphavyne.oidc.pending';
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -34,8 +37,12 @@ export async function discover(issuer, fetchFn = fetch) {
   return d;
 }
 
-export function buildAuthorizeUrl({ authorizationEndpoint, clientId, redirectUri, scope, state, challenge }) {
-  const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256' });
+/** Removes offline_access (a refresh token request) whatever the server-side configuration says. */
+export const safeScope = (scope) => String(scope || 'openid profile').split(/\s+/).filter((s) => s && s !== 'offline_access').join(' ') || 'openid';
+
+export function buildAuthorizeUrl({ authorizationEndpoint, clientId, redirectUri, scope, state, challenge, acrValues }) {
+  const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, scope: safeScope(scope), state, code_challenge: challenge, code_challenge_method: 'S256' });
+  if (acrValues && String(acrValues).trim()) q.set('acr_values', String(acrValues).trim());
   return `${authorizationEndpoint}${authorizationEndpoint.includes('?') ? '&' : '?'}${q}`;
 }
 
@@ -44,7 +51,7 @@ export async function startLogin(mode, from = '/', { fetchFn = fetch, assign = (
   const d = await discover(mode.issuer, fetchFn);
   const verifier = randomString(48), state = randomString(24);
   storage.setItem(KEY, JSON.stringify({ verifier, state, from, issuer: mode.issuer, clientId: mode.clientId }));
-  assign(buildAuthorizeUrl({ authorizationEndpoint: d.authorization_endpoint, clientId: mode.clientId, redirectUri: callbackUri(), scope: mode.scope || 'openid profile', state, challenge: await pkceChallenge(verifier) }));
+  assign(buildAuthorizeUrl({ authorizationEndpoint: d.authorization_endpoint, clientId: mode.clientId, redirectUri: callbackUri(), scope: mode.scope || 'openid profile', state, challenge: await pkceChallenge(verifier), acrValues: mode.acrValues }));
 }
 
 /** Handles the return from the IdP (?code=&state=) : checks state, exchanges the code (with the verifier) and returns { token, expiresAt, from }. */
@@ -64,5 +71,6 @@ export async function completeLogin(search, { fetchFn = fetch, storage = session
   });
   const t = await r.json().catch(() => ({}));
   if (!r.ok || !t.access_token) throw new Error('The identity provider did not accept the sign-in code. Start again.');
+  // t.refresh_token and t.id_token are deliberately NOT returned or stored.
   return { token: t.access_token, expiresAt: Math.floor(now() / 1000) + Number(t.expires_in ?? 300), from: pending.from || '/' };
 }

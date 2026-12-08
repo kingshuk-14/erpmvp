@@ -36,8 +36,13 @@ public class PaymentRunService {
     private final ConfigApi config;
     private final OrgDirectory org;
     private final RecordStores stores;
+    private final TdsPayableService tdsPayable;   // null in environments without TDS: the run then behaves exactly as before
 
-    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores) {
+    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores) { this(subledger, posting, config, org, stores, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores, TdsPayableService tdsPayable) {
+        this.tdsPayable = tdsPayable;
         this.stores = stores;
         this.subledger = subledger;
         this.posting = posting;
@@ -55,9 +60,10 @@ public class PaymentRunService {
 
     Doc onTransition(Doc run, String action, Map<String, Object> params, Principal by) {
         return switch (action) {
-            case "propose" -> propose(run);
+            case "propose" -> propose(run, by);
             case "exclude" -> exclude(run, Data.str(params, "vendor"));
             case "post" -> post(run, by);
+            case "reverse" -> reverse(run, Data.str(params, "reason"), by);
             default -> run;
         };
     }
@@ -68,7 +74,7 @@ public class PaymentRunService {
         return o instanceof List<?> l ? (List<Map<String, Object>>) l : new ArrayList<>();
     }
 
-    private Doc propose(Doc run) {
+    private Doc propose(Doc run, Principal by) {
         String company = run.companyCode();
         String local = org.companyCurrency(company).orElseThrow();
         LocalDate dueUntil = LocalDate.parse(Data.str(run.data(), "dueUntil"));
@@ -93,9 +99,20 @@ public class PaymentRunService {
             if (!f.currency().equals(local)) { skipped.add(skip(f, net, "foreign-currency payments are not supported yet (exchange difference on clearing)")); continue; }
             if (net <= 0) { skipped.add(skip(f, net, "credit memos and payments on account exceed the invoices")); continue; }
             if (net < minimum) { skipped.add(skip(f, net, "below the minimum payment amount " + minimum + " (fi.ap.min_payment_amount)")); continue; }
+            long tdsPreview = 0;
+            String tdsCode = null;
+            if (tdsPayable != null && tdsPayable.enabled(company)) {
+                TdsPayableService.Preview pv = tdsPayable.preview(company, f.partnerId(), items, LocalDate.parse(Data.str(run.data(), "postingDate")));
+                if (pv.refused()) {
+                    String exc = tdsPayable.raise(company, f.partnerId(), LocalDate.parse(Data.str(run.data(), "postingDate")), f.currency(), run.number(), pv.reason(), by);
+                    skipped.add(skip(f, net, "TDS refused (exception " + exc + "): " + pv.reason()));
+                    continue;
+                }
+                tdsPreview = pv.tdsMinor(); tdsCode = pv.applicable() ? pv.code() : null;
+            }
             long oldest = 0;
             for (OpenItem i : dueInvoices) oldest = Math.max(oldest, java.time.temporal.ChronoUnit.DAYS.between(i.itemDate().plusDays(terms), dueUntil));
-            payments.add(Data.mapOf("vendor", f.partnerId(), "currency", f.currency(), "amount", net, "items", items.stream().map(i -> (Object) i.id()).toList(), "invoices", (long) dueInvoices.size(), "daysOverdue", oldest));
+            payments.add(Data.mapOf("vendor", f.partnerId(), "currency", f.currency(), "amount", net, "items", items.stream().map(i -> (Object) i.id()).toList(), "invoices", (long) dueInvoices.size(), "daysOverdue", oldest, "tds", tdsPreview, "tdsCode", tdsCode, "bank", net - tdsPreview));
             total += net;
         }
         if (payments.isEmpty()) throw new PlatformException.Invalid("Nothing to pay: no vendor invoice of company " + company + " is due on or before " + dueUntil + " (payment term " + terms + " days)."
@@ -165,17 +182,45 @@ public class PaymentRunService {
             List<Long> still = new ArrayList<>();
             for (OpenItem i : current) if (ids.contains(i.id())) { net += i.residualTxn(); still.add(i.id()); }
             if (still.size() != ids.size() || net != Data.lng(p, "amount")) throw new PlatformException.Conflict("The open items of vendor " + vendor + " changed since the proposal; propose again.");
-            PostingResult r = posting.post(new PostingRequest(BusinessEvents.VENDOR_PAYMENT, company, date, Data.str(p, "currency"), "fi", SOURCE_PAY, run.number() + "/" + vendor, vendor,
-                    "Payment run " + run.number(), run.number(), Map.of(), List.of(new PostingRequest.Item("AMOUNT", net)), List.of(), by.username()));
+            List<OpenItem> itemsNow = current.stream().filter(i -> ids.contains(i.id())).toList();
+            PostingResult r;
+            long tds = 0;
+            String tdsEntry = null;
+            Map<String, Object> tdsPosition = Map.of();
+            boolean withTds = tdsPayable != null && tdsPayable.enabled(company);
+            if (withTds) {
+                TdsPayableService.Paid paid = tdsPayable.pay(run.number(), company, vendor, itemsNow, net, date, Data.str(p, "currency"), Data.lng(p, "tds"), by);
+                r = paid.result(); tds = paid.tdsMinor(); tdsEntry = paid.entry(); tdsPosition = paid.position();
+            } else {
+                r = posting.post(new PostingRequest(BusinessEvents.VENDOR_PAYMENT, company, date, Data.str(p, "currency"), "fi", SOURCE_PAY, run.number() + "/" + vendor, vendor,
+                        "Payment run " + run.number(), run.number(), Map.of(), List.of(new PostingRequest.Item("AMOUNT", net)), List.of(), by.username()));
+            }
             Long payItem = null;
             for (OpenItem i : subledger.openItems(company, "AP", vendor, true)) if (i.entryNumber().equals(r.documentNumber())) payItem = i.id();
             if (payItem == null) throw new PlatformException.Conflict("The payment " + r.documentNumber() + " produced no open item; check the VENDOR_PAYMENT determination (payable account must be the AP reconciliation account).");
             List<Long> all = new ArrayList<>(ids);
             all.add(payItem);
-            subledger.clear(company, all, "Payment run " + run.number(), by.username());
-            done.add(Data.mapOf("vendor", vendor, "amount", net, "fiDocument", r.documentId(), "fiNumber", r.documentNumber(), "cleared", (long) ids.size()));
+            List<Object> before = new ArrayList<>();
+            if (withTds) for (OpenItem i : subledger.openItems(company, "AP", vendor, true)) if (all.contains(i.id())) before.add(Data.mapOf("item", i.id(), "residualTxn", i.residualTxn(), "residualLocal", i.residualLocal()));
+            com.alphaxine.alphavyne.fi.internal.domain.Clearing cleared = subledger.clear(company, all, "Payment run " + run.number(), by.username());
+            Map<String, Object> rec = Data.mapOf("vendor", vendor, "amount", net, "fiDocument", r.documentId(), "fiNumber", r.documentNumber(), "cleared", (long) ids.size());
+            if (withTds) { rec.put("tdsMinor", tds); rec.put("bankMinor", net - tds); rec.put("tdsEntry", tdsEntry); rec.put("tdsPosition", tdsPosition); rec.put("clearingId", cleared.id()); rec.put("before", before); }
+            done.add(rec);
             total += net;
         }
         return run.put("paid", done).put("totalPaid", total).put("note", "Payments are booked and the invoices cleared. No bank file is generated (approval A-14).");
+    }
+
+    /** Reverses a posted run payment by payment (newest first): clearing, payment posting and withholding. Part of the TDS payable feature: switched on with fi.tds.payable_enabled. */
+    @SuppressWarnings("unchecked")
+    private Doc reverse(Doc run, String reason, Principal by) {
+        String company = run.companyCode();
+        if (tdsPayable == null || !tdsPayable.enabled(company)) throw new PlatformException.Conflict("Reversing a payment run is part of the TDS payable feature and is switched off for company code " + company + " (fi.tds.payable_enabled).");
+        if (reason == null || reason.isBlank()) throw new PlatformException.Invalid("A reason is required to reverse a payment run.");
+        Object o = run.data().get("paid");
+        List<Map<String, Object>> paid = o instanceof List<?> l ? (List<Map<String, Object>>) l : new ArrayList<>();
+        if (paid.isEmpty()) throw new PlatformException.Conflict("The run has no posted payments.");
+        for (int k = paid.size() - 1; k >= 0; k--) tdsPayable.reversePayment(run.number(), company, paid.get(k), reason, by);
+        return run.put("reversedBy", by.username()).put("reverseReason", reason.trim());
     }
 }

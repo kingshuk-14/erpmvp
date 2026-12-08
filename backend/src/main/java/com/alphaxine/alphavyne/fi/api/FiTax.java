@@ -17,8 +17,8 @@ public final class FiTax {
     /** Provider kinds (the three SPIs). */
     public static final String KIND_EINVOICE = "EINVOICE", KIND_EWAYBILL = "EWAYBILL", KIND_RETURN_FILING = "RETURN_FILING";
     public static final String[] KINDS = {KIND_EINVOICE, KIND_EWAYBILL, KIND_RETURN_FILING};
-    /** Delivery outcomes of a provider request. Nothing is ever SENT by the shipped stubs. */
-    public static final String NOT_TRANSMITTED = "NOT_TRANSMITTED", SENT = "SENT", FAILED = "FAILED";
+    /** Delivery outcomes of a provider request. Nothing is ever SENT by the shipped stubs. NOT_CONFIGURED (WP-16): the installed adapter is a placeholder, so the service is not connected at all. */
+    public static final String NOT_TRANSMITTED = "NOT_TRANSMITTED", SENT = "SENT", FAILED = "FAILED", NOT_CONFIGURED = "NOT_CONFIGURED";
 
     public static final String P_TAX_READ = "fi.tax.read", P_TAX_CALCULATE = "fi.tax.calculate";
     public static final String P_TAXREQ_RETRY = "fi.taxreq.retry";

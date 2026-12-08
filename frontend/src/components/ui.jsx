@@ -1,4 +1,17 @@
 import { formatAccounting, formatMoney } from '../modules/finance/money.js';
+import { StatusChip } from './Kpi.jsx';
+import { SkeletonBlock } from './States.jsx';
+
+// The shared building blocks of the design system are re-exported here so pages can import everything from one place.
+export { Button, IconButton } from './Button.jsx';
+export { default as Icon } from './Icon.jsx';
+export { KpiTile, StatusChip, ObjectHeader } from './Kpi.jsx';
+export { Skeleton, SkeletonTable, SkeletonBlock, EmptyState, ErrorState, NotConfigured } from './States.jsx';
+export { Tabs, TabPanel, Breadcrumbs, Pagination, FilterBar } from './Nav.jsx';
+export { Dialog, Drawer, Popover } from './Overlays.jsx';
+export { FormField } from './Form.jsx';
+export { default as DataTable } from './DataTable.jsx';
+export { useToast } from './Toast.jsx';
 
 export const PageHeader = ({ title, subtitle, actions }) => (
   <div className="page-header">
@@ -22,7 +35,8 @@ export const Stat = ({ label, value, hint, tone }) => (
   </div>
 );
 
-export const Badge = ({ tone = 'gray', children, title }) => <span className={`badge ${tone}`} title={title}>{children}</span>;
+/** Legacy name of StatusChip; tones gray|green|red|orange|brown|maroon keep working. */
+export const Badge = ({ tone = 'gray', children, title }) => <StatusChip tone={tone} title={title}>{children}</StatusChip>;
 
 export const Amt = ({ v, plain }) => <span className="num">{plain ? formatMoney(v) : formatAccounting(v)}</span>;
 
@@ -35,11 +49,12 @@ export const Errors = ({ errors, title = 'Cannot save' }) =>
   ) : null;
 
 export const Empty = ({ children }) => <div className="empty">{children}</div>;
+export const Loading = () => <SkeletonBlock lines={3} />;
 
 /** Wraps a useQuery result: shows loading / error states, otherwise renders children(data). */
 export function Async({ q, children }) {
   if (q.error && !q.data) return <Errors errors={q.error.errors ?? [String(q.error)]} title="Could not load data" />;
-  if (!q.data) return <Empty>Loading…</Empty>;
+  if (!q.data) return <Loading />;
   return children(q.data);
 }
 

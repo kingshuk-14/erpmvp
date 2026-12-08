@@ -90,13 +90,13 @@ export function Login() {
   const head = (
     <div className="brand login-brand">
       <div className="brand-mark">AV</div>
-      <div><div className="brand-name">AlphaVyne</div><div className="brand-tag">The AI-Native ERP</div></div>
+      <div><div className="brand-name" role="heading" aria-level="1">AlphaVyne</div><div className="brand-tag">The AI-Native ERP</div></div>
     </div>
   );
 
   if (codes) {
     return (
-      <div className="login-wrap">
+      <div className="login-wrap" role="main">
         <div className="card login" role="region" aria-label="Recovery codes">
           {head}
           <div className="alert ok">Multi-factor authentication is on for this account.</div>
@@ -109,7 +109,7 @@ export function Login() {
   }
   if (challenge?.enrolmentRequired) {
     return (
-      <div className="login-wrap">
+      <div className="login-wrap" role="main">
         <form className="card login" onSubmit={confirm} aria-label="Set up multi-factor authentication">
           {head}
           <Errors errors={errors} title="Setup failed" />
@@ -129,7 +129,7 @@ export function Login() {
   }
   if (challenge) {
     return (
-      <div className="login-wrap">
+      <div className="login-wrap" role="main">
         <form className="card login" onSubmit={verify} aria-label="Verification code">
           {head}
           <Errors errors={errors} title="Verification failed" />
@@ -143,7 +143,7 @@ export function Login() {
     );
   }
   return (
-    <div className="login-wrap">
+    <div className="login-wrap" role="main">
       <form className="card login" onSubmit={submit} aria-label="Sign in">
         {head}
         <Errors errors={errors} title="Sign-in failed" />
@@ -183,7 +183,7 @@ export function OidcCallback({ onDone }) {
     return () => { live = false; };
   }, []);                                                   // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="login-wrap">
+    <div className="login-wrap" role="main">
       <div className="card login" role="region" aria-label="Single sign-on">
         {errors.length ? (
           <>

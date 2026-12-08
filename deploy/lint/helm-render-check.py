@@ -31,15 +31,19 @@ SCENARIOS = {
     "s3-static-keys": merge(copy.deepcopy(BASE_OVERRIDES), {"storage": {"s3": {"existingSecret": "avb-s3", "endpoint": "http://minio:9000", "pathStyle": True}}}),
     "gcs-token": {"auth": BASE_OVERRIDES["auth"], "storage": {"backend": "gcs", "gcs": {"bucket": "b", "tokenSecret": "gcs-tok"}}},
     "local-storage-rwx": {"auth": BASE_OVERRIDES["auth"], "storage": {"backend": "local"}},
-    "local-auth-single": {"auth": {"mode": "local"}, "storage": {"s3": {"bucket": "b"}}, "backend": {"replicas": 1}, "autoscaling": {"enabled": False}},
-    "onstart-migrations-no-hpa": merge(copy.deepcopy(BASE_OVERRIDES), {"migrations": {"mode": "onStart"}, "autoscaling": {"enabled": False}, "ingress": {"tls": {"enabled": False}}}),
+    "local-auth-single": {"auth": {"mode": "local"}, "storage": {"s3": {"bucket": "b"}}, "backend": {"replicas": 1}, "autoscaling": {"enabled": False}, "ingress": {"internetFacing": False}},
+    "oidc-no-hpa-tls-off": merge(copy.deepcopy(BASE_OVERRIDES), {"autoscaling": {"enabled": False}, "ingress": {"tls": {"enabled": False}}}),
     "ai-egress+secrets-mount": merge(copy.deepcopy(BASE_OVERRIDES), {"networkPolicy": {"ai": {"egress": True, "cidrs": ["203.0.113.0/24"]}}, "secretsBackend": {"awsRegion": "eu-west-1", "vaultAddress": "https://vault:8200", "fileMount": {"enabled": True, "secretName": "ext"}}, "imagePullSecrets": [{"name": "reg"}], "backend": {"extraEnv": [{"name": "X", "value": "y"}], "metrics": {"serviceMonitor": True}}}),
     "ingress-off": merge(copy.deepcopy(BASE_OVERRIDES), {"ingress": {"enabled": False}, "networkPolicy": {"enabled": False}, "podDisruptionBudget": {"enabled": False}}),
 }
 EXPECT_FAIL = {
     "oidc-without-issuer": ({"storage": {"s3": {"bucket": "b"}}}, "auth.oidc.issuer is required"),
     "s3-without-bucket": ({"auth": BASE_OVERRIDES["auth"]}, "storage.s3.bucket is required"),
-    "local-auth-many-replicas-no-secret": ({"auth": {"mode": "local", "existingSecret": ""}, "storage": {"s3": {"bucket": "b"}}, "backend": {"replicas": 3}}, "needs auth.existingSecret"),
+    "local-auth-many-replicas": ({"auth": {"mode": "local"}, "storage": {"s3": {"bucket": "b"}}, "backend": {"replicas": 3}, "autoscaling": {"enabled": False}, "ingress": {"internetFacing": False}}, "only allowed for ONE replica"),
+    "local-auth-with-hpa": ({"auth": {"mode": "local"}, "storage": {"s3": {"bucket": "b"}}, "backend": {"replicas": 1}, "ingress": {"internetFacing": False}}, "only allowed for ONE replica"),
+    "local-auth-internet-facing": ({"auth": {"mode": "local"}, "storage": {"s3": {"bucket": "b"}}, "backend": {"replicas": 1}, "autoscaling": {"enabled": False}}, "not allowed when ingress.internetFacing=true"),
+    "migrations-in-the-app-process": (merge(copy.deepcopy(BASE_OVERRIDES), {"migrations": {"mode": "onStart"}, "autoscaling": {"enabled": False}}), "migrations.mode must be 'job'"),
+    "no-migration-db-user": (merge(copy.deepcopy(BASE_OVERRIDES), {"database": {"migrationUser": ""}}), "database.migrationUser is required"),
     "local-storage-rwo-many-replicas": ({"auth": BASE_OVERRIDES["auth"], "storage": {"backend": "local", "local": {"persistence": {"accessMode": "ReadWriteOnce"}}}}, "ReadWriteMany"),
 }
 
@@ -66,6 +70,17 @@ def check(docs, name, known_env):
         if k in byk: errs.append("duplicate resource %s/%s" % k)
         byk[k] = d
     pods = []
+    envs = {}
+    for (kind, n), d in byk.items():
+        if kind in ("Deployment", "Job"):
+            for c in d["spec"]["template"]["spec"]["containers"]:
+                if c["name"] in ("backend", "migrate"): envs[c["name"]] = {e["name"]: e for e in c.get("env", [])}
+    if "backend" in envs and "migrate" in envs:
+        b, m = envs["backend"], envs["migrate"]
+        if b["MIGRATIONS_MODE"]["value"] != "skip" or m["MIGRATIONS_MODE"]["value"] != "only": errs.append("migration modes must be skip (backend) and only (migrate Job)")
+        if b["DB_USER"]["value"] == m["DB_USER"]["value"]: errs.append("backend and migrate Job use the SAME database user")
+        if b["DB_PASSWORD"]["valueFrom"]["secretKeyRef"]["name"] == m["DB_PASSWORD"]["valueFrom"]["secretKeyRef"]["name"]: errs.append("backend and migrate Job read the same database password Secret")
+        if "APP_REPLICAS" not in b or "INTERNET_FACING" not in b: errs.append("backend lacks APP_REPLICAS / INTERNET_FACING")
     for (kind, n), d in byk.items():
         if kind in ("Deployment", "Job"):
             spec = d["spec"]; tpl = spec["template"]; pl = tpl["metadata"]["labels"]; ps = tpl["spec"]

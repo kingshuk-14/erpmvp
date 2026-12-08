@@ -150,6 +150,14 @@ public class ErpEnv {
     public final BillingService billing;
     public final SdFlows sdFlows;
     public final CashApplicationService cash;
+    public final com.alphaxine.alphavyne.fi.internal.store.TdsPositionStore tdsPositions;
+    public final com.alphaxine.alphavyne.fi.internal.service.TdsService tdsService;
+    public final com.alphaxine.alphavyne.fi.internal.service.TdsReceivableService tdsReceivable;
+    public final com.alphaxine.alphavyne.fi.internal.service.TdsWriteoffService tdsWriteoff;
+    public final com.alphaxine.alphavyne.fi.internal.service.TdsPayableService tdsPayable;
+    public final PaymentRunService payruns;
+    /** The invoice tax splits Finance can find (Sales publishes its billing documents; a test may add a fake). */
+    public final List<com.alphaxine.alphavyne.fi.api.InvoiceTaxSplit> taxSplits = new ArrayList<>();
     public final CustomerStatementService statements;
     public final BankReconciliationService bank;
     public final VendorStatementService vendorStatements;
@@ -194,6 +202,9 @@ public class ErpEnv {
     public final com.alphaxine.alphavyne.pm.internal.service.FunctionalLocationService funcLocs;
     public final com.alphaxine.alphavyne.pm.internal.service.SensorRollupService sensorRollup;
     public final ProjectService projects;
+    public final com.alphaxine.alphavyne.mm.internal.service.ServiceAccrual serviceAccrual;
+    public final com.alphaxine.alphavyne.mm.internal.service.GrIrReport grir;
+    public final List<com.alphaxine.alphavyne.mm.api.CostObjectBooking> serviceBookings = new ArrayList<>();
     public final com.alphaxine.alphavyne.co.internal.service.ActivityCostingService abc;
     public final com.alphaxine.alphavyne.co.internal.service.HierarchyService hierarchies;
     public final com.alphaxine.alphavyne.ps.internal.service.EvmService evm;
@@ -217,6 +228,10 @@ public class ErpEnv {
     public final NurtureService nurture;
     public final ClockService punchClock;
     public final LabourHoursService labour;
+    public final com.alphaxine.alphavyne.co.internal.service.CostRateService costRates;
+    public final com.alphaxine.alphavyne.ps.internal.service.LabourCostService labourCost;
+    public final com.alphaxine.alphavyne.ps.internal.service.WipService wip;
+    public final com.alphaxine.alphavyne.co.internal.service.ProfitabilityService profitability;
     public final PayrollService payroll;
     public final PostingApi posting;
     public final SelfService self;
@@ -234,10 +249,18 @@ public class ErpEnv {
     public final List<DocTypeProvider> types;
     public final Principal user, approver;
     /** Account balance (debit minus credit, company 1000, IND_AS) from whichever ledger this environment runs on. */
+    /** Number, hash and amounts of every entry of company 1000, in chain order (in-memory environments): two runs that did the same thing have the same list. */
+    public java.util.function.Supplier<List<String>> ledgerChain = () -> { throw new IllegalStateException("no ledger chain probe set"); };
+    /** Head of the company 1000 hash chain (last sequence and last hash) as one string, to assert that a read-only or flag-off path leaves the ledger byte-identical. */
+    public java.util.function.Supplier<String> ledgerHead = () -> { throw new IllegalStateException("no ledger probe set"); };
     public java.util.function.ToLongFunction<String> ledgerBalance = a -> { throw new IllegalStateException("no ledger probe set"); };
 
-    public ErpEnv(Parts p) {
+    public ErpEnv(Parts p) { this(p, new com.alphaxine.alphavyne.fi.InMemoryTdsPositionStore()); }
+
+    /** @param tdsPositions the threshold counter store: in memory for unit scenarios, the JDBC one on PostgreSQL */
+    public ErpEnv(Parts p, com.alphaxine.alphavyne.fi.internal.store.TdsPositionStore tdsPositions) {
         this.p = p;
+        this.tdsPositions = tdsPositions;
         types = List.of(new FiDocTypes(), new MmDocTypes(), new com.alphaxine.alphavyne.mm.api.MmMaterialsDocTypes(), new com.alphaxine.alphavyne.mm.api.MmAwardTypes(), new WmDocTypes(), new SrcDocTypes(), new SdDocTypes(), new CrmDocTypes(), new PlmDocTypes(), new CoDocTypes(), new QmDocTypes(), new PpDocTypes(), new PmDocTypes(), new PsDocTypes(), new HcmDocTypes());
         List<PermissionProvider> perms = List.of(new FiPermissions(), new FiAssetPermissions(), new MmPermissions(), new com.alphaxine.alphavyne.mm.api.MmMaterialsPermissions(), new com.alphaxine.alphavyne.mm.api.MmAwardPermissions(), new WmPermissions(), new SrcPermissions(), new SdPermissions(), new CrmPermissions(), new PlmPermissions(), new CoPermissions(), new QmPermissions(), new PpPermissions(), new PmPermissions(), new PsPermissions(), new HcmPermissions(), new WorkflowPermissions(), new RecordPermissions());
         Set<String> all = new LinkedHashSet<>();
@@ -253,19 +276,26 @@ public class ErpEnv {
         warehouse = new WarehouseService(records, p.numbering(), p.audit(), p.clock());
         stock = new StockService(records, p.numbering(), p.config(), p.audit(), warehouse, p.clock());
         srcKit = SrcKit.build(new SrcCore(records, p.numbering(), p.config(), p.audit(), p.links(), p.md(), p.clock()), new ProcurementFactsService(records), new QualityFactsService(records, p.config()), logins);
-        purchaseRules = new PurchaseRules(records, p.org(), sourcing, p.audit(), p.clock());
+        List<com.alphaxine.alphavyne.mm.api.CostObjectCheck> costChecks = List.of(new com.alphaxine.alphavyne.ps.internal.service.ProjectCostObject(records), new com.alphaxine.alphavyne.pp.internal.service.ProductionOrderCostObject(records), new com.alphaxine.alphavyne.pm.internal.service.MaintenanceOrderCostObject(records));
+        serviceAccrual = new com.alphaxine.alphavyne.mm.internal.service.ServiceAccrual(p.config(), p.org(), costChecks, serviceBookings, p.posting());
+        purchaseRules = new PurchaseRules(records, p.org(), sourcing, p.audit(), p.clock(), serviceAccrual);
         qualityReceipt = new com.alphaxine.alphavyne.mm.internal.service.QualityReceipt(records, stock, p.config(), p.clock());
         quality = new QualityService(records, p.numbering(), p.config(), p.clock(), p.audit(), List.of(qualityReceipt));
-        receiving = new ReceivingService(records, p.posting(), p.links(), stock, purchaseRules, p.config(), quality, qualityReceipt);
+        receiving = new ReceivingService(records, p.posting(), p.links(), stock, purchaseRules, p.config(), quality, qualityReceipt, serviceAccrual);
         taxService = new com.alphaxine.alphavyne.fi.internal.service.TaxService(records, p.config());
         invoices = new InvoiceService(records, p.posting(), p.links(), purchaseRules, p.config(), p.md(), taxService);
-        List<com.alphaxine.alphavyne.mm.api.CostObjectCheck> costChecks = List.of(new com.alphaxine.alphavyne.ps.internal.service.ProjectCostObject(records), new com.alphaxine.alphavyne.pp.internal.service.ProductionOrderCostObject(records), new com.alphaxine.alphavyne.pm.internal.service.MaintenanceOrderCostObject(records));
         com.alphaxine.alphavyne.mm.internal.service.ReservationService reservations = new com.alphaxine.alphavyne.mm.internal.service.ReservationService(records, stock, p.config(), p.org(), costChecks, p.links(), p.numbering(), p.audit(), p.clock());
         reservationService = reservations;
         MovementService movements = new MovementService(stock, p.posting(), reservations);
-        PaymentRunService payruns = new PaymentRunService(p.subledger(), p.posting(), p.config(), p.org(), records);
         receivables = new ReceivablesService(p.subledger());
-        cash = new CashApplicationService(p.subledger(), p.posting(), records, p.config(), p.org());
+        taxSplits.add(new com.alphaxine.alphavyne.sd.internal.service.SalesInvoiceTaxSplit(records));
+        tdsService = new com.alphaxine.alphavyne.fi.internal.service.TdsService(records, p.config(), tdsPositions);
+        tdsReceivable = new com.alphaxine.alphavyne.fi.internal.service.TdsReceivableService(tdsService, records, p.posting(), p.subledger(), p.numbering(), p.config(), taxSplits, p.audit(), p.clock());
+        tdsWriteoff = new com.alphaxine.alphavyne.fi.internal.service.TdsWriteoffService(records, p.posting(), p.config(), tdsReceivable, p.audit(), p.clock());
+        taxSplits.add(new com.alphaxine.alphavyne.mm.internal.service.VendorInvoiceTaxSplit(records));
+        tdsPayable = new com.alphaxine.alphavyne.fi.internal.service.TdsPayableService(tdsService, records, p.posting(), p.subledger(), p.numbering(), p.config(), p.org(), taxSplits, p.audit(), p.clock());
+        payruns = new PaymentRunService(p.subledger(), p.posting(), p.config(), p.org(), records, tdsPayable);
+        cash = new CashApplicationService(p.subledger(), p.posting(), records, p.config(), p.org(), tdsReceivable);
         statements = new CustomerStatementService(p.subledger(), cash, p.config(), p.org());
         bank = new BankReconciliationService(records, p.config(), p.org());
         vendorStatements = new VendorStatementService(p.subledger(), p.org());
@@ -300,6 +330,8 @@ public class ErpEnv {
         funcLocs = new com.alphaxine.alphavyne.pm.internal.service.FunctionalLocationService(records);
         sensorRollup = new com.alphaxine.alphavyne.pm.internal.service.SensorRollupService(records, p.config(), p.numbering(), p.clock());
         projects = new ProjectService(records, costing, p.org(), p.config());
+        serviceBookings.addAll(List.of(new com.alphaxine.alphavyne.co.internal.service.CostCentreBooking(costing), new com.alphaxine.alphavyne.ps.internal.service.ProjectCostBooking(records, p.numbering(), projects), new com.alphaxine.alphavyne.pp.internal.service.ProductionOrderBooking(records), new com.alphaxine.alphavyne.pm.internal.service.MaintenanceOrderBooking(records, costing)));
+        grir = new com.alphaxine.alphavyne.mm.internal.service.GrIrReport(records);
         evm = new com.alphaxine.alphavyne.ps.internal.service.EvmService(records, p.config(), p.clock());
         gates = new com.alphaxine.alphavyne.ps.internal.service.StageGateService(records);
         portfolio = new com.alphaxine.alphavyne.ps.internal.service.PortfolioService(records, p.config(), evm, gates);
@@ -322,7 +354,11 @@ public class ErpEnv {
         nurture = new NurtureService(hcmCore);
         punchClock = new ClockService(hcmCore, people);
         labour = new LabourHoursService(hcmCore);
-        payroll = new PayrollService(hcmCore, List.of(new NoPayrollEngine()), p.posting());
+        costRates = new com.alphaxine.alphavyne.co.internal.service.CostRateService(records);
+        labourCost = new com.alphaxine.alphavyne.ps.internal.service.LabourCostService(records, labour, costRates, projects, p.numbering(), p.config(), p.audit());
+        wip = new com.alphaxine.alphavyne.ps.internal.service.WipService(records, labour, labourCost, projectBilling, p.config());
+        profitability = new com.alphaxine.alphavyne.co.internal.service.ProfitabilityService(List.of(new com.alphaxine.alphavyne.sd.internal.service.SalesProfitabilitySource(records), new com.alphaxine.alphavyne.ps.internal.service.ProjectProfitabilitySource(records, labourCost, labour)), p.config());
+        payroll = new PayrollService(hcmCore, List.of(new NoPayrollEngine()), p.posting(), "dev");
         scope = new ScopeService(hcmCore);
         self = new SelfService(hcmCore, people);
         taxInbound = new com.alphaxine.alphavyne.fi.internal.service.TaxInboundService(List.of(new com.alphaxine.alphavyne.mm.internal.service.VendorInvoiceBookLookup(records)), p.config());
@@ -331,7 +367,8 @@ public class ErpEnv {
                 new WmHooks.BinHook(warehouse), new WmHooks.TaskHook(warehouse),
                 new MmHooks.SetupHook(stock), new MmHooks.PrHook(purchaseRules), new MmHooks.PoHook(purchaseRules), new MmHooks.GrHook(receiving), new MmHooks.IvHook(invoices), new MmHooks.MoveHook(movements), new MmHooks.ResvHook(reservations),
                 new com.alphaxine.alphavyne.fi.internal.service.FiTaxHooks.RequestHook(taxProviders), new com.alphaxine.alphavyne.fi.internal.service.FiTaxHooks.InboundHook(taxInbound),
-                new FiPayRunHook(payruns), new FiBankHook(bank), new FiVendorStatementHook(vendorStatements), new FiArHooks.ReceiptHook(cash), new FiArHooks.DunningHook(cash),
+                new FiPayRunHook(this.payruns), new FiBankHook(bank), new FiVendorStatementHook(vendorStatements), new FiArHooks.ReceiptHook(cash), new FiArHooks.DunningHook(cash),
+                new com.alphaxine.alphavyne.fi.internal.service.FiTdsHooks.EntryHook(tdsReceivable), new com.alphaxine.alphavyne.fi.internal.service.FiTdsHooks.WriteoffHook(tdsWriteoff), new com.alphaxine.alphavyne.fi.internal.service.FiTdsHooks.ExceptionHook(), new com.alphaxine.alphavyne.fi.internal.service.FiTdsHooks.ChallanHook(tdsPayable),
                 new SdHooks.ConditionHook(), new SdHooks.QuotationHook(salesOrders), new SdHooks.OrderHook(salesOrders), new SdHooks.DeliveryHook(deliveries), new SdHooks.BillingHook(billing),
                 new SdHooks.ReturnHook(billing), new SdHooks.CreditMemoHook(billing),
                 new CrmHooks.LeadHook(crmRules), new CrmHooks.ContactHook(), new CrmHooks.OpportunityHook(crmRules), new CrmHooks.ActivityHook(p.clock()), new CrmHooks.TicketHook(crmRules), new CrmHooks.CampaignHook(crmRules),
@@ -372,6 +409,7 @@ public class ErpEnv {
         p.config().values.putIfAbsent("pp.sched.default_hours_per_day", 8L); p.config().values.putIfAbsent("sd.atp.include_supply", true); p.config().values.putIfAbsent("sd.atp.include_capable_to_promise", true);
         p.config().values.put(MmConfigKeys.PRICE_CONTROL, "MOVING_AVERAGE");
         for (String k : new String[] {MmConfigKeys.PRICE_TOL, MmConfigKeys.VALUE_TOL, MmConfigKeys.QTY_TOL, MmConfigKeys.OVER_DELIVERY}) p.config().values.put(k, 0L);
+        for (var k : new com.alphaxine.alphavyne.fi.internal.config.FiConfigKeys().keys()) if ((k.key().startsWith("fi.tds.") || k.key().equals("i18n.period_label")) && k.defaultValue() != null) p.config().values.putIfAbsent(k.key(), k.defaultValue());
         p.config().values.put("fi.ap.payment_terms_days", 30L);
         p.config().values.put("fi.ar.payment_terms_days", 30L);
         for (var k : new PlmConfigKeys().keys()) p.config().values.put(k.key(), k.defaultValue());
@@ -398,14 +436,18 @@ public class ErpEnv {
         FiEnv fi = new FiEnv().company("1000", "INR", null, 2026);
         Parts base = inMemoryParts(fi);
         ErpEnv e = new ErpEnv(new Parts(clock, base.audit(), base.records(), base.numbering(), base.links(), base.md(), base.org(), base.posting(), base.subledger(), base.config()));
+        e.ledgerHead = () -> { var h = fi.store.lockHead("1000"); return h.lastSeq() + ":" + h.lastHash(); };
         e.ledgerBalance = a -> fi.reports.trialBalance("1000", com.alphaxine.alphavyne.fi.internal.domain.Ledger.IND_AS, null, null, false).rows().stream().filter(r -> r.code().equals(a)).mapToLong(r -> r.debit() - r.credit()).sum();
+        e.ledgerChain = () -> fi.store.entries("1000").stream().map(x -> x.number() + "|" + x.hash() + "|" + x.totalDebit()).toList();
         return e;
     }
 
     public static ErpEnv inMemory() {
         FiEnv fi = new FiEnv().company("1000", "INR", null, 2026);
         ErpEnv e = new ErpEnv(inMemoryParts(fi));
+        e.ledgerHead = () -> { var h = fi.store.lockHead("1000"); return h.lastSeq() + ":" + h.lastHash(); };
         e.ledgerBalance = a -> fi.reports.trialBalance("1000", com.alphaxine.alphavyne.fi.internal.domain.Ledger.IND_AS, null, null, false).rows().stream().filter(r -> r.code().equals(a)).mapToLong(r -> r.debit() - r.credit()).sum();
+        e.ledgerChain = () -> fi.store.entries("1000").stream().map(x -> x.number() + "|" + x.hash() + "|" + x.totalDebit()).toList();
         return e;
     }
 

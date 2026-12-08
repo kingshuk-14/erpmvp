@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class HcmDocTypes implements DocTypeProvider {
     public static final String MODULE = "hcm";
-    public static final String EMPLOYEE = "EMPLOYEE", LEAVE = "LEAVEREQUEST", TIMESHEET = "TIMESHEET", LEAVE_TYPE = "LEAVE_TYPE";
+    public static final String EMPLOYEE = "EMPLOYEE", LEAVE = "LEAVEREQUEST", TIMESHEET = "TIMESHEET", LEAVE_TYPE = "LEAVE_TYPE", HOLIDAY = "HOLIDAY";
     public static final String POSITION = "POSITION", JOBHISTORY = "JOBHISTORY", EMPDOC = "EMPDOC", GLOBALASSIGN = "GLOBALASSIGN", TASK = "TASK", REQUISITION = "REQUISITION", CANDIDATE = "CANDIDATE", APPLICATION = "APPLICATION",
             INTERVIEW = "INTERVIEW", SCORECARD = "SCORECARD", OFFER = "OFFER", ONBOARDING = "ONBOARDING", GOAL = "GOAL", CHECKIN = "CHECKIN", FEEDBACK = "FEEDBACK", RCYCLE = "RCYCLE", REVIEW = "REVIEW", CASSESS = "CASSESS",
             SUCCESSION = "SUCCESSION", IDP = "IDP", SESSION = "SESSION", ENROLMENT = "ENROLMENT", SALARY = "SALARY", CCYCLE = "CCYCLE", CPLAN = "CPLAN", EQUITY = "EQUITY", SURVEY = "SURVEY", SURVEYRESP = "SURVEYRESP", ROSTER = "ROSTER", CAREERSITE = "CAREERSITE",
@@ -31,7 +31,7 @@ public class HcmDocTypes implements DocTypeProvider {
     public List<DocType> docTypes() {
         DocType emp = DocType.of(MODULE, EMPLOYEE, "Employee").prefix("EE").statuses("ACTIVE", "TERMINATED").initial("ACTIVE").editable("ACTIVE").date(null).currency(null)
                 .field(new Field("name", "Name", Type.TEXT, true)).field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("costCentre", "Cost centre (organisation unit code)", Type.TEXT, true))
-                .field(new Field("position", "Position", Type.TEXT, true)).field(new Field("department", "Department", Type.TEXT, false)).field(Field.doc("manager", "Reports to", false, EMPLOYEE))
+                .field(new Field("position", "Position", Type.TEXT, true)).field(new Field("grade", "Grade (the key of the cost rate used to value this person's approved hours; required to approve timesheets while the margin basis is HOURS)", Type.TEXT, false)).field(new Field("department", "Department", Type.TEXT, false)).field(Field.doc("manager", "Reports to", false, EMPLOYEE))
                 .field(Field.enumOf("employmentType", "Employment type", true, EMPLOYMENT)).field(new Field("joiningDate", "Joining date", Type.DATE, true)).field(new Field("email", "Work email", Type.TEXT, false))
                 .field(new Field("workCountry", "Country of work (ISO code)", Type.TEXT, false)).field(new Field("countryData", "Country-specific data, one KEY=value per line (the keys are the configured country data fields of the country of work)", Type.TEXTAREA, false))
                 .field(new Field("emergencyContact", "Emergency contact (name and phone; the employee can edit it in self-service)", Type.TEXT, false)).field(new Field("homeAddress", "Home address (the employee can edit it in self-service)", Type.TEXT, false)).field(new Field("userName", "Login name in AlphaVyne (so people cannot approve their own requests)", Type.TEXT, false))
@@ -41,7 +41,7 @@ public class HcmDocTypes implements DocTypeProvider {
                 .field(Field.enumOf("siteAccess", "Site access status (record only; no access-control integration)", false, "NOT_REQUIRED", "REQUESTED", "GRANTED", "REVOKED"))
                 .transition(new Transition("changejob", "Change job (transfer, promotion, manager change)", List.of("ACTIVE"), "ACTIVE", P_EMP_CHANGEJOB, false, List.of(new Field("effectiveDate", "Effective date", Type.DATE, true),
                         Field.enumOf("changeType", "Type of change", true, "TRANSFER", "PROMOTION", "MANAGER_CHANGE", "POSITION_CHANGE", "OTHER"), Field.doc("positionCode", "New position", false, POSITION), new Field("position", "New position title", Type.TEXT, false),
-                        new Field("costCentre", "New cost centre", Type.TEXT, false), Field.doc("manager", "New manager", false, EMPLOYEE), new Field("reason", "Reason", Type.TEXT, false))))
+                        new Field("costCentre", "New cost centre", Type.TEXT, false), new Field("grade", "New grade", Type.TEXT, false), Field.doc("manager", "New manager", false, EMPLOYEE), new Field("reason", "Reason", Type.TEXT, false))))
                 .transition(new Transition("terminate", "Terminate employment", List.of("ACTIVE"), "TERMINATED", P_EMP_TERMINATE, false, List.of(new Field("lastDay", "Last working day", Type.DATE, true), new Field("reason", "Reason", Type.TEXT, false)))).build();
         DocType leave = DocType.of(MODULE, LEAVE, "Leave request").prefix("LR").statuses("DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "CANCELLED").editable("DRAFT").company(null).date(null).currency(null)
                 .field(Field.doc("employee", "Employee", true, EMPLOYEE)).field(Field.ref("leaveType", "Leave type", true, LEAVE_TYPE)).field(new Field("fromDate", "First day", Type.DATE, true)).field(new Field("toDate", "Last day", Type.DATE, true))
@@ -67,10 +67,15 @@ public class HcmDocTypes implements DocTypeProvider {
 
     @Override
     public List<RefKind> refKinds() {
-        List<RefKind> out = new java.util.ArrayList<>(List.of(new RefKind(MODULE, LEAVE_TYPE, "Leave types (entitlement in whole days per calendar year; blank = no limit)",
+        List<RefKind> out = new java.util.ArrayList<>(List.of(new RefKind(MODULE, LEAVE_TYPE, "Leave types (entitlement in whole days per calendar year; blank = no limit). Empty until you enter your own policy",
                 List.of(new Field("name", "Name", Type.TEXT, true), new Field("annualDays", "Days per year (blank = unlimited)", Type.NUMBER, false),
                         Field.enumOf("accrual", "Accrual (UPFRONT = the whole year is available from 1 January; MONTHLY = one twelfth per month elapsed, rounded down)", false, "UPFRONT", "MONTHLY"),
-                        new Field("carryOverDays", "Most unused days carried into the next year (blank or 0 = none)", Type.NUMBER, false)), "leavetype")));
+                        new Field("carryOverDays", "Most unused days carried into the next year (blank or 0 = none)", Type.NUMBER, false),
+                        new Field("carryOverExpiryMonths", "Carried days lapse at the end of this month of the new year, 1 to 12 (blank = they last the whole year)", Type.NUMBER, false),
+                        new Field("proRata", "Pro-rata for people who join during the year (the joining month counts whole; days rounded down). Off = the full entitlement", Type.BOOL, false),
+                        new Field("demo", "DEMO record (set by the demo seed; excluded from statutory reports)", Type.BOOL, false)), "leavetype"),
+                new RefKind(MODULE, HOLIDAY, "Holidays (dates that do not count as leave days; Monday to Friday minus these is the working week). None are built in: enter those of your locations",
+                List.of(new Field("name", "Name", Type.TEXT, true), new Field("date", "Date", Type.DATE, true), new Field("demo", "DEMO record (excluded from statutory reports)", Type.BOOL, false)), "holiday")));
         out.addAll(HcmPeopleTypes.refKinds());
         out.addAll(HcmTalentTypes.refKinds());
         out.addAll(HcmRewardTypes.refKinds());
@@ -80,9 +85,9 @@ public class HcmDocTypes implements DocTypeProvider {
 
     @Override
     public List<RefSeed> demoReferenceData() {
-        List<RefSeed> out = new java.util.ArrayList<>(List.of(new RefSeed(LEAVE_TYPE, "ANNUAL", Map.of("name", "Annual leave (demo entitlement, set your own policy)", "annualDays", 18L)),
-                new RefSeed(LEAVE_TYPE, "SICK", Map.of("name", "Sick leave (demo entitlement, set your own policy)", "annualDays", 8L)),
-                new RefSeed(LEAVE_TYPE, "UNPAID", Map.of("name", "Unpaid leave (demo, no limit)"))));
+        List<RefSeed> out = new java.util.ArrayList<>(List.of(new RefSeed(LEAVE_TYPE, "ANNUAL", Map.of("name", "Annual leave (demo entitlement, set your own policy)", "annualDays", 18L, "demo", true)),
+                new RefSeed(LEAVE_TYPE, "SICK", Map.of("name", "Sick leave (demo entitlement, set your own policy)", "annualDays", 8L, "demo", true)),
+                new RefSeed(LEAVE_TYPE, "UNPAID", Map.of("name", "Unpaid leave (demo, no limit)", "demo", true))));
         out.addAll(HcmPeopleTypes.demoReferenceData());
         out.addAll(HcmTalentTypes.demoReferenceData());
         out.addAll(HcmRewardTypes.demoReferenceData());

@@ -2,7 +2,7 @@ import { http, qs, send } from '../../api.js';
 
 /** Api calls of the later sales functions (contracts, customer portal, quote costing, export compliance). */
 export const sdExt = {
-  costing: (material, customer, qty) => http('GET', `/api/sd/quote-costing${qs({ material, customer, qty })}`),
+  costing: (material, customer, qty, grade, company) => http('GET', `/api/sd/quote-costing${qs({ material, customer, qty, grade, company })}`),
   runRecurring: (asOf) => send('POST', '/api/sd/contracts/recurring/run', { asOf }),
   contractStatus: (number) => http('GET', `/api/sd/contracts/${encodeURIComponent(number)}/status`),
 };

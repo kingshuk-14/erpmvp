@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class CoDocTypes implements DocTypeProvider {
     public static final String MODULE = "co";
-    public static final String ACTUAL = "COACTUAL", CYCLE = "ALLOCCYCLE", RUN = "ALLOCRUN", ESTIMATE = "COSTESTIMATE", SETTLEMENT = "ORDERSETTLEMENT", CC_ASSIGNMENT = "CC_ASSIGNMENT", INTORDER = "INTORDER", PLAN = "COPLAN", DRIVER = "CO_DRIVER", ACTIVITY = "CO_ACTIVITY", ABCRUN = "ABCRUN", HIERARCHY = "COHIER", COSTRUN = "COSTRUN";
+    public static final String ACTUAL = "COACTUAL", CYCLE = "ALLOCCYCLE", RUN = "ALLOCRUN", ESTIMATE = "COSTESTIMATE", SETTLEMENT = "ORDERSETTLEMENT", CC_ASSIGNMENT = "CC_ASSIGNMENT", INTORDER = "INTORDER", PLAN = "COPLAN", DRIVER = "CO_DRIVER", ACTIVITY = "CO_ACTIVITY", ABCRUN = "ABCRUN", HIERARCHY = "COHIER", COSTRUN = "COSTRUN", COST_RATE = "COST_RATE";
     public static final String P_ACT_POST = "co.coactual.post", P_RUN_EXEC = "co.allocrun.execute", P_EST_CALC = "co.costestimate.calculate", P_EST_REL = "co.costestimate.release", P_CYCLE_ACT = "co.alloccycle.activate",
             P_ORDER_RELEASE = "co.intorder.release", P_ORDER_SETTLE = "co.intorder.settle", P_PLAN_APPROVE = "co.coplan.approve", P_ABC_EXEC = "co.abcrun.execute", P_HIER_ACT = "co.cohier.activate", P_COSTRUN_EXEC = "co.costrun.execute";
 
@@ -81,7 +81,11 @@ public class CoDocTypes implements DocTypeProvider {
         return List.of(new RefKind(MODULE, CC_ASSIGNMENT, "Cost-centre assignment (code = cost centre of the organisation structure: profit centre and activity price per hour)",
                 List.of(new Field("name", "Name", Type.TEXT, false), new Field("profitCentre", "Profit centre (organisation unit code)", Type.TEXT, false), new Field("activityRatePerHour", "Activity price per hour (minor units)", Type.MONEY, false)), "ccassignment"),
                 new RefKind(MODULE, ACTIVITY, "Activities for activity-based costing: the cost centre that is the cost pool and the driver unit", List.of(new Field("name", "Name", Type.TEXT, true), new Field("costCentre", "Pool cost centre (organisation unit code)", Type.TEXT, true), new Field("driverUnit", "Driver unit (orders, set-ups, inspections...)", Type.TEXT, false)), "activity"),
-                new RefKind(MODULE, DRIVER, "Planning drivers (headcount, machine hours, units sold...) used by driver-based budgets and forecasts", List.of(new Field("name", "Name", Type.TEXT, true), new Field("unit", "Unit", Type.TEXT, false)), "driver"));
+                new RefKind(MODULE, DRIVER, "Planning drivers (headcount, machine hours, units sold...) used by driver-based budgets and forecasts", List.of(new Field("name", "Name", Type.TEXT, true), new Field("unit", "Unit", Type.TEXT, false)), "driver"),
+                new RefKind(MODULE, COST_RATE, "Cost rates per employee grade (code = your rule id; the cost and bill rate per hour of a grade from a date: you supply every value, none ships; resolved at the date the work was done, so a new row never rewrites history)",
+                        List.of(new Field("name", "Name", Type.TEXT, false), new Field("grade", "Grade (as on the employee)", Type.TEXT, true), new Field("costPerHour", "Cost rate per hour (minor units)", Type.MONEY, true), new Field("billPerHour", "Bill rate per hour (minor units; blank = none)", Type.MONEY, false),
+                                new Field("currency", "Currency of both rates", Type.CURRENCY, true), new Field("validFrom", "Valid from", Type.DATE, true), new Field("validTo", "Valid to (blank = open)", Type.DATE, false),
+                                new Field("companyCode", "Company code (blank = all)", Type.COMPANY, false)), "costrate"));
     }
 
     @Override

@@ -12,4 +12,10 @@ public interface ScheduledJob {
     Duration interval();
 
     void run();
+
+    /**
+     * Why this job must not be scheduled with the current configuration, or null. The scheduler refuses to start (fail closed) when a job that is both
+     * enabled and listed in alphavyne.jobs.names reports a problem, instead of discovering it at the first run in the night.
+     */
+    default String startupProblem() { return null; }
 }

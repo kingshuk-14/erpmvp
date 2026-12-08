@@ -32,10 +32,15 @@ public class TaxProviderService {
         String summary = "service=" + kind + "; operation=" + Data.str(f, "operation") + "; company=" + d.companyCode() + "; related=" + String.valueOf(Data.str(f, "relatedKind")) + " " + String.valueOf(Data.str(f, "relatedNumber"))
                 + (Data.str(f, "note") == null ? "" : "; note=" + Data.str(f, "note"));
         TaxProvider p = providers.stream().filter(x -> x.kind().equals(kind)).findFirst().orElse(null);
-        if (!config.bool(FiTax.CFG_TRANSMISSION, d.companyCode())) {
-            result = "Transmission is switched off (setting " + FiTax.CFG_TRANSMISSION + ", the default). Recorded only; nothing was sent.";
+        if (p != null && !p.configured()) {
+            // WP-16: a placeholder adapter is reported as such whether or not transmission is switched on; the adapter is not called when it is off
+            status = FiTax.NOT_CONFIGURED;
+            result = config.bool(FiTax.CFG_TRANSMISSION, d.companyCode()) ? callPlaceholder(p, d, f, kind) : "NOT_CONFIGURED: no external service is connected for " + kind + "; missing approval " + p.missingApprovals() + ". Recorded only, no reference number exists.";
+        } else if (!config.bool(FiTax.CFG_TRANSMISSION, d.companyCode())) {
+            result = "NOT_TRANSMITTED: transmission is switched off (setting " + FiTax.CFG_TRANSMISSION + ", the default). Recorded only; nothing was sent.";
         } else if (p == null) {
-            result = "No adapter is installed for " + kind + ". Recorded only.";
+            status = FiTax.NOT_CONFIGURED;
+            result = "NO_ADAPTER: no adapter is installed for " + kind + " (missing approval A-17). Recorded only.";
         } else {
             try {
                 TaxProvider.Result r = p.submit(new TaxProvider.Request(d.number(), kind, Data.str(f, "operation"), d.companyCode(), Data.str(f, "relatedKind"), Data.str(f, "relatedNumber"), Data.str(f, "note")));
@@ -47,5 +52,10 @@ public class TaxProviderService {
             }
         }
         return d.put("delivery", status).put("result", result).put("summary", summary);
+    }
+
+    private String callPlaceholder(TaxProvider p, Doc d, Map<String, Object> f, String kind) {
+        TaxProvider.Result r = p.submit(new TaxProvider.Request(d.number(), kind, Data.str(f, "operation"), d.companyCode(), Data.str(f, "relatedKind"), Data.str(f, "relatedNumber"), Data.str(f, "note")));
+        return r.detail() == null ? "NOT_CONFIGURED" : r.detail();
     }
 }

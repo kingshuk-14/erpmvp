@@ -77,10 +77,10 @@ public class HcmController {
 
     @GetMapping("/leave-balance")
     @RequirePermission(HcmPermissions.BALANCE_READ)
-    public Map<String, Object> balance(@RequestParam("employee") String employee, @RequestParam(name = "year", required = false) Integer year) {
+    public Map<String, Object> balance(@RequestParam("employee") String employee, @RequestParam(name = "year", required = false) Integer year, @RequestParam(name = "statutory", required = false) Boolean statutory) {
         Principal by = CurrentUser.require();
         engine.get("hcm", "EMPLOYEE", employee, by);   // company scope and read permission of the employee record apply
         if (!scope.canSeeEmployee(by, employee)) throw new PlatformException.Forbidden("You can see your own leave balance and those of the people who report to you.");
-        return people.leaveBalance(employee, year == null ? LocalDate.now().getYear() : year);
+        return people.leaveBalance(employee, year == null ? LocalDate.now().getYear() : year, Boolean.TRUE.equals(statutory));
     }
 }

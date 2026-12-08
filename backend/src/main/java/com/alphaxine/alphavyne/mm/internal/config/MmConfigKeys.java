@@ -12,7 +12,7 @@ public class MmConfigKeys implements ConfigKeyProvider {
             OVER_DELIVERY = "mm.gr.overdelivery_tolerance_bp", PRICE_CONTROL = "mm.valuation.default_price_control", NEGATIVE = "mm.stock.allow_negative",
             ALLOW_EXPIRED = "mm.batch.allow_expired_issue", SKIP_RESV_CHECK = "mm.reservation.skip_availability_check", PROTECT_RESERVED = "mm.reservation.allow_issue_of_reserved",
             AGE_1 = "mm.ageing.bucket1_days", AGE_2 = "mm.ageing.bucket2_days", AGE_3 = "mm.ageing.bucket3_days", OBSOLETE_DAYS = "mm.obsolete.no_movement_days", EXPIRY_WARN = "mm.batch.expiry_warning_days",
-            INSPECT_AT_GR = "mm.gr.inspect_when_plan", QUALITY_SLOC = "mm.stock.quality_sloc", BLOCKED_SLOC = "mm.stock.blocked_sloc", TRANSIT_SLOC = "mm.stock.transit_sloc";
+            INSPECT_AT_GR = "mm.gr.inspect_when_plan", QUALITY_SLOC = "mm.stock.quality_sloc", BLOCKED_SLOC = "mm.stock.blocked_sloc", TRANSIT_SLOC = "mm.stock.transit_sloc", SERVICE_ACCRUAL = "mm.service_accrual_enabled";
 
     @Override
     public List<ConfigKeySpec> keys() {
@@ -34,6 +34,7 @@ public class MmConfigKeys implements ConfigKeyProvider {
                 new ConfigKeySpec(INSPECT_AT_GR, ValueType.BOOLEAN, "Goods receipt: a received material with an active goods-receipt inspection plan goes to quality stock and an inspection lot opens; the usage decision releases or blocks the stock", false),
                 new ConfigKeySpec(QUALITY_SLOC, ValueType.STRING, "Stock: storage-location code that holds stock in quality inspection (not available to promise, cannot be issued)", "QI"),
                 new ConfigKeySpec(BLOCKED_SLOC, ValueType.STRING, "Stock: storage-location code that holds blocked stock after a rejected inspection (not available to promise, cannot be issued)", "BL"),
-                new ConfigKeySpec(TRANSIT_SLOC, ValueType.STRING, "Stock: storage-location code that holds goods shipped on a stock transfer order and not yet received (in transit; not available to promise, cannot be issued)", "TR"));
+                new ConfigKeySpec(TRANSIT_SLOC, ValueType.STRING, "Stock: storage-location code that holds goods shipped on a stock transfer order and not yet received (in transit; not available to promise, cannot be issued)", "TR"),
+                new ConfigKeySpec(SERVICE_ACCRUAL, ValueType.BOOLEAN, "Service purchase orders: a purchase order line of kind SERVICE carries a cost object; its receipt posts the expense against GR/IR and books the actual to that cost object (off: service lines are refused and nothing is booked to cost objects from purchase orders)", false));
     }
 }

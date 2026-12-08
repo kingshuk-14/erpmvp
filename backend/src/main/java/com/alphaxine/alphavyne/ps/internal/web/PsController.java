@@ -27,10 +27,12 @@ public class PsController {
     private final com.alphaxine.alphavyne.ps.internal.service.PortfolioService portfolio;
     private final com.alphaxine.alphavyne.ps.internal.service.NetworkService networks;
     private final com.alphaxine.alphavyne.ps.internal.service.ResourceService resources;
+    private final com.alphaxine.alphavyne.ps.internal.service.LabourCostService labour;
+    private final com.alphaxine.alphavyne.ps.internal.service.WipService wip;
 
     public PsController(DocEngine engine, ProjectService projects, com.alphaxine.alphavyne.ps.internal.service.EvmService evm, com.alphaxine.alphavyne.ps.internal.service.StageGateService gates, com.alphaxine.alphavyne.ps.internal.service.PortfolioService portfolio,
-            com.alphaxine.alphavyne.ps.internal.service.NetworkService networks, com.alphaxine.alphavyne.ps.internal.service.ResourceService resources, com.alphaxine.alphavyne.ps.internal.service.TemplateService templates) {
-        this.templates = templates; this.networks = networks; this.resources = resources; this.portfolio = portfolio; this.engine = engine; this.projects = projects; this.evm = evm; this.gates = gates; }
+            com.alphaxine.alphavyne.ps.internal.service.NetworkService networks, com.alphaxine.alphavyne.ps.internal.service.ResourceService resources, com.alphaxine.alphavyne.ps.internal.service.TemplateService templates, com.alphaxine.alphavyne.ps.internal.service.LabourCostService labour, com.alphaxine.alphavyne.ps.internal.service.WipService wip) {
+        this.labour = labour; this.wip = wip; this.templates = templates; this.networks = networks; this.resources = resources; this.portfolio = portfolio; this.engine = engine; this.projects = projects; this.evm = evm; this.gates = gates; }
 
     @GetMapping("/docs/{kind}")
     @RequirePermission(PsPermissions.MODULE_ACCESS)
@@ -71,6 +73,42 @@ public class PsController {
     public Map<String, Object> reconciliation(@PathVariable("number") String number) {
         engine.get("ps", "PROJECT", number, CurrentUser.require());
         return projects.reconcile(number);
+    }
+
+    private static java.time.LocalDate day(Object s) {
+        try { return s == null || String.valueOf(s).isBlank() ? null : java.time.LocalDate.parse(String.valueOf(s)); } catch (java.time.format.DateTimeParseException e) { throw new PlatformException.Invalid("Dates look like 2026-11-30."); }
+    }
+
+    /** Approved timesheet hours charged to the project, valued at grade cost rates (read only; WP-04). */
+    @GetMapping("/projects/{number}/labour-cost")
+    @RequirePermission(PsPermissions.LABOUR_READ)
+    public Map<String, Object> labourCost(@PathVariable("number") String number, @RequestParam(name = "from", required = false) String from, @RequestParam(name = "to", required = false) String to) {
+        engine.get("ps", "PROJECT", number, CurrentUser.require());
+        return labour.preview(number, day(from), day(to));
+    }
+
+    /** Books the bookable labour lines of the period as LABOUR project costs in Controlling (flag ps.labour_cost.enabled; never the general ledger). */
+    @PostMapping("/projects/{number}/labour-cost/book")
+    @RequirePermission(PsPermissions.LABOUR_BOOK)
+    public Map<String, Object> bookLabourCost(@PathVariable("number") String number, @RequestBody Map<String, Object> body) {
+        Principal by = CurrentUser.require();
+        engine.get("ps", "PROJECT", number, by);
+        return labour.book(number, day(body == null ? null : body.get("from")), day(body == null ? null : body.get("to")), by);
+    }
+
+    /** Unbilled revenue and WIP at a period end (WP-07). Read only; says so in the banner. */
+    @GetMapping("/wip")
+    @RequirePermission(PsPermissions.WIP_READ)
+    public Map<String, Object> wipReport(@RequestParam("company") String company, @RequestParam("from") String from, @RequestParam("to") String to, @RequestParam(name = "project", required = false) String project) {
+        return wip.report(company, day(from), day(to), project, CurrentUser.require());
+    }
+
+    /** The journal template of the report as a CSV (Dr unbilled revenue, Cr project revenue, total, blank sign-off). Nothing is posted. */
+    @GetMapping("/wip/journal")
+    @RequirePermission(PsPermissions.WIP_READ)
+    public Map<String, Object> wipJournal(@RequestParam("company") String company, @RequestParam("from") String from, @RequestParam("to") String to, @RequestParam(name = "project", required = false) String project,
+            @RequestParam(name = "currency", required = false) String currency, @RequestParam(name = "unbilledKey", required = false) String unbilledKey, @RequestParam(name = "revenueKey", required = false) String revenueKey) {
+        return wip.journal(company, day(from), day(to), project, currency, unbilledKey, revenueKey, CurrentUser.require());
     }
 
     @GetMapping("/cost-centres")

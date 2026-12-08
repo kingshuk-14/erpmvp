@@ -14,6 +14,7 @@ export const auth = {
 
 export const platform = {
   modules: () => http('GET', '/api/platform/modules'),
+  parkedModules: () => http('GET', '/api/platform/parked-modules'),
 };
 
 export const iam = {

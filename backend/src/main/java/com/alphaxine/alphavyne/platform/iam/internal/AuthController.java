@@ -24,8 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
     public record LoginRequest(String username, String password) {}
 
-    /** For "oidc" the UI also needs where to send the browser (issuer, public client id, scope); all three are public information. */
-    public record ModeView(String mode, String issuer, String clientId, String scope) {}
+    /** For "oidc" the UI also needs where to send the browser (issuer, public client id, scope, the acr values to request for step-up); all public information. */
+    public record ModeView(String mode, String issuer, String clientId, String scope, String acrValues) {}
 
     public record MeView(String userId, String username, String displayName, List<String> permissions,
                          Map<String, List<String>> scopes, boolean adminConsole) {
@@ -67,7 +67,7 @@ public class AuthController {
     @GetMapping("/mode")
     @PublicEndpoint
     public ModeView mode() {
-        return iam.settings().oidc() ? new ModeView("oidc", oidcIssuer, oidcClientId, oidcScope) : new ModeView("local", null, null, null);
+        return iam.settings().oidc() ? new ModeView("oidc", oidcIssuer, oidcClientId, oidcScope, String.join(" ", iam.settings().oidcMfaAcrValues())) : new ModeView("local", null, null, null, null);
     }
 
     @PostMapping("/login")

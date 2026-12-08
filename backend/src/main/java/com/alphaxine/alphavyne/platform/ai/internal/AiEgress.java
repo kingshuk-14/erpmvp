@@ -23,12 +23,14 @@ public class AiEgress {
     public static final List<String> DATA_CLASSES = List.of(BUSINESS, FINANCIAL, PERSONAL);
 
     private final AiAdminService admin;
+    private final AiEgressPolicy policy;
     private final AiStore store;
     private final AuditLog audit;
     private final Clock clock;
 
     public AiEgress(AiAdminService admin, AiStore store, AuditLog audit, Clock clock) {
         this.admin = admin;
+        this.policy = admin.policy();
         this.store = store;
         this.audit = audit;
         this.clock = clock;
@@ -50,6 +52,13 @@ public class AiEgress {
     public AiProvider.Step call(AiRouter.Resolved r, String useCase, Principal who, AiProvider.Request req) {
         AiStore.Provider cfg = r.cfg();
         Set<String> classes = classify(req);
+        Set<String> blockedByPolicy = policy.blocked(classes);
+        if (!blockedByPolicy.isEmpty()) {   // the deployment policy comes first: a provider row that enables a blocked class (older data, direct database edit) changes nothing
+            log(cfg, useCase, who, "DENIED", 0, 0, 0, 0, "blocked by egress policy: " + String.join(",", blockedByPolicy));
+            audit.record(AuditEvent.of(who.username(), "ai", "EXTERNAL_CALL_DENIED", "ai_provider", cfg.id())
+                    .withDetail("use case=" + useCase + "; data class(es) blocked by the AI egress policy: " + String.join(",", blockedByPolicy) + "; nothing was sent"));
+            throw new PlatformException.Forbidden("This request involves " + String.join(", ", blockedByPolicy) + ", which the AI egress policy does not allow to leave the network. Nothing was sent.");
+        }
         List<String> missing = new ArrayList<>(classes.stream().filter(x -> !cfg.dataClasses().contains(x)).toList());
         if (!missing.isEmpty()) {
             log(cfg, useCase, who, "DENIED", 0, 0, 0, 0, "data class not enabled: " + String.join(",", missing));
@@ -75,7 +84,7 @@ public class AiEgress {
             long ms = (System.nanoTime() - t0) / 1_000_000;
             log(cfg, useCase, who, "OK", res.tokensIn(), res.tokensOut(), ms, n[0], "classes=" + String.join(",", classes));
             audit.record(AuditEvent.of(who.username(), "ai", "EXTERNAL_CALL", "ai_provider", cfg.id()).withDetail("kind=" + cfg.kind() + "; model=" + cfg.model()
-                    + "; use case=" + useCase + "; data classes=" + String.join(",", classes) + "; redactions=" + n[0] + "; tokens in/out=" + res.tokensIn() + "/" + res.tokensOut() + "; " + ms + " ms"));
+                    + "; use case=" + useCase + "; data classes=" + String.join(",", classes) + (policy.reliesOnOverride(classes).isEmpty() ? "" : "; POLICY OVERRIDE: " + String.join(",", policy.reliesOnOverride(classes))) + "; redactions=" + n[0] + "; tokens in/out=" + res.tokensIn() + "/" + res.tokensOut() + "; " + ms + " ms"));
             return res.step();
         } catch (RuntimeException e) {
             long ms = (System.nanoTime() - t0) / 1_000_000;

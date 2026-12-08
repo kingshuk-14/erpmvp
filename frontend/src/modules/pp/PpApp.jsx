@@ -451,7 +451,7 @@ export default function PpApp() {
   return (
     <RequireAuth permission="pp.module.access">
       <Routes>
-        <Route element={<ModuleShell title="Production Planning (PP)" tag="MRP, planned and production orders, confirmation, settlement" nav={NAV} />}>
+        <Route element={<ModuleShell title="Production Planning (PP)" tag="MRP, planned and production orders, confirmation, settlement" module="pp" nav={NAV} />}>
           <Route index element={<Navigate to="overview" replace />} />
           <Route path="overview" element={<Overview />} />
           <Route path="mrp" element={<MrpRun />} />
