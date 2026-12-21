@@ -1,4 +1,4 @@
-// Browser end-to-end of maker-checker on manual postings: parked journal (FI-013). Restart the dev harness first:
+// Browser end-to-end of maker-checker on manual postings: parked journal (FI-013). Restart the stand-in harness first:
 //   BASE=http://127.0.0.1:18080 node journal.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

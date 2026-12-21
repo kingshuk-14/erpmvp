@@ -5,6 +5,7 @@ import com.alphaxine.alphavyne.fi.internal.domain.AccountType;
 import com.alphaxine.alphavyne.fi.internal.domain.Company;
 import com.alphaxine.alphavyne.fi.internal.domain.Frameworks;
 import com.alphaxine.alphavyne.fi.internal.domain.Ledger;
+import com.alphaxine.alphavyne.fi.internal.domain.JournalEntry;
 import com.alphaxine.alphavyne.fi.internal.domain.LedgerException;
 import com.alphaxine.alphavyne.fi.internal.store.LedgerStore;
 import java.time.LocalDate;
@@ -209,7 +210,11 @@ public class ReportService {
     public record CfRow(String section, String key, String label, long amount) {}
 
     public record CashFlow(String companyCode, String currency, LocalDate from, LocalDate to, List<CfRow> rows, long profit, long operating, long investing, long financing,
-                           long netChange, long openingCash, long closingCash, boolean reconciled, List<String> notes) {}
+                           long netChange, long openingCash, long closingCash, boolean reconciled, List<String> notes, String reviewStatus, String reviewLabel) {}
+
+    /** The indirect cash-flow presentation mapping is a default (CF_SECTION); until a chartered accountant has reviewed it nobody may call the statement statutory (FI-012, approval A-304). */
+    public static final String CASH_FLOW_REVIEW_STATUS = "NOT_CA_REVIEWED";
+    public static final String CASH_FLOW_REVIEW_LABEL = "Management information. The presentation class of each balance-sheet line (operating, investing, financing) is a default mapping that a chartered accountant has not reviewed yet; this is not a statutory cash-flow statement (approval A-304).";
 
     /** Indirect cash flow statement derived from the movement of every balance-sheet line between {@code from - 1 day} and {@code to}; reconciles to the change of the cash line. */
     public CashFlow cashFlow(String company, Ledger ledger, LocalDate from, LocalDate to) {
@@ -251,7 +256,7 @@ public class ReportService {
         long net = operating + investing + financing;
         return new CashFlow(company, co.localCurrency(), from, to, rows, profit, operating, investing, financing, net, openingCash, closingCash, net == closingCash - openingCash,
                 List.of("Indirect method derived from balance-sheet movements. The presentation class of each line is a configurable default (indicative, not an Ind AS 7 / ASC 230 certified layout); bank balances other than cash are shown under investing.",
-                        "Lines are in the company's local currency; foreign-currency translation effects are not shown separately."));
+                        "Lines are in the company's local currency; foreign-currency translation effects are not shown separately."), CASH_FLOW_REVIEW_STATUS, CASH_FLOW_REVIEW_LABEL);
     }
 
     private static Map<String, Long> bsAmounts(BalanceSheet bs) {
@@ -307,5 +312,79 @@ public class ReportService {
             out.add(new BsBlock(b.title(), lines, lines.stream().mapToLong(BsLine::amount).sum()));
         }
         return out;
+    }
+
+    // ---- Ind AS vs US GAAP reconciliation over the same posting set (FI-006) ---------------------------------------------------------------
+
+    /** Net (debit minus credit) per account: entries for both ledgers, entries for one ledger only, and each ledger's total. {@code difference} = Ind AS minus US GAAP = Ind AS only minus US GAAP only. */
+    public record LedgerReconRow(String code, String name, AccountType type, long common, long indAsOnly, long usGaapOnly, long indAs, long usGaap, long difference) {}
+
+    public record ScopedEntry(String number, LocalDate date, String scope, String narration, long amount) {}
+
+    public record LedgerReconciliation(String companyCode, String currency, LocalDate from, LocalDate to, List<LedgerReconRow> rows, long indAsTotal, long usGaapTotal, boolean indAsBalanced, boolean usGaapBalanced,
+                                       boolean agreesToTrialBalances, long indAsProfit, long usGaapProfit, long profitDifference, List<ScopedEntry> adjustments, boolean reconciled, List<String> notes) {}
+
+    public static final String RECON_LABEL = "Management information for the chartered accountant to review and sign; it is not a statutory statement (approvals A-303, A-304). Two ledgers only: no group IFRS ledger.";
+
+    /**
+     * Shows that the Ind AS and the US GAAP ledger are built from ONE posting set: entries marked for both ledgers (the common part) plus the adjustments marked for one ledger only. Per account
+     * the Ind AS total equals common + Ind AS only and the US GAAP total common + US GAAP only; each ledger balances, each agrees to its own trial balance, and the profit difference is the
+     * difference of the one-ledger adjustments on income accounts. Closing entries are left out. Local currency.
+     */
+    public LedgerReconciliation ledgerReconciliation(String company, LocalDate from, LocalDate to) {
+        Company co = company(company);
+        if (to == null) throw new LedgerException("Give the end of the period.");
+        if (from != null && to.isBefore(from)) throw new LedgerException("From must not be after to.");
+        Map<String, Account> accounts = accounts();
+        Map<String, LedgerStore.Balance> all = store.scopeBalances(company, com.alphaxine.alphavyne.fi.internal.domain.EntryScope.ALL, from, to);
+        Map<String, LedgerStore.Balance> ind = store.scopeBalances(company, com.alphaxine.alphavyne.fi.internal.domain.EntryScope.IND_AS, from, to);
+        Map<String, LedgerStore.Balance> us = store.scopeBalances(company, com.alphaxine.alphavyne.fi.internal.domain.EntryScope.US_GAAP, from, to);
+        Map<String, LedgerStore.Balance> tbInd = store.balances(company, Ledger.IND_AS, from, to, LedgerStore.Basis.LOCAL, false);
+        Map<String, LedgerStore.Balance> tbUs = store.balances(company, Ledger.US_GAAP, from, to, LedgerStore.Basis.LOCAL, false);
+        java.util.TreeSet<String> codes = new java.util.TreeSet<>();
+        codes.addAll(all.keySet()); codes.addAll(ind.keySet()); codes.addAll(us.keySet()); codes.addAll(tbInd.keySet()); codes.addAll(tbUs.keySet());
+        List<LedgerReconRow> rows = new ArrayList<>();
+        long indTotal = 0, usTotal = 0;
+        boolean agrees = true;
+        for (String c : codes) {
+            long common = net(all.get(c)), i = net(ind.get(c)), u = net(us.get(c));
+            long indAs = common + i, usGaap = common + u;
+            if (indAs != net(tbInd.get(c)) || usGaap != net(tbUs.get(c))) agrees = false;
+            indTotal += indAs; usTotal += usGaap;
+            Account a = accounts.get(c);
+            rows.add(new LedgerReconRow(c, a == null ? c : a.name(), a == null ? null : a.type(), common, i, u, indAs, usGaap, indAs - usGaap));
+        }
+        long pi = incomeStatement(company, Ledger.IND_AS, from, to).profit(), pu = incomeStatement(company, Ledger.US_GAAP, from, to).profit();
+        List<ScopedEntry> adj = new ArrayList<>();
+        for (JournalEntry e : store.entries(company)) {
+            if (e.scope() == com.alphaxine.alphavyne.fi.internal.domain.EntryScope.ALL || e.type() == com.alphaxine.alphavyne.fi.internal.domain.EntryType.CLOSING) continue;
+            if ((from != null && e.date().isBefore(from)) || e.date().isAfter(to)) continue;
+            adj.add(new ScopedEntry(e.number(), e.date(), e.scope().name(), e.narration(), e.totalDebit()));
+        }
+        boolean reconciled = indTotal == 0 && usTotal == 0 && agrees;
+        return new LedgerReconciliation(company, co.localCurrency(), from, to, rows, indTotal, usTotal, indTotal == 0, usTotal == 0, agrees, pi, pu, pi - pu, adj, reconciled,
+                List.of(RECON_LABEL, "Closing entries are left out of both sides. Group-currency and statutory per-entity layouts are not part of this view."));
+    }
+
+    private static long net(LedgerStore.Balance b) { return b == null ? 0 : b.debit() - b.credit(); }
+
+    /** CSV of the reconciliation with the label and a blank sign-off block for the chartered accountant. Amounts in minor units. */
+    public String ledgerReconciliationCsv(LedgerReconciliation r) {
+        StringBuilder b = new StringBuilder();
+        b.append("report,\"Ledger reconciliation: Ind AS and US GAAP over one posting set\",company,").append(r.companyCode()).append(",currency,").append(r.currency()).append(",from,").append(r.from() == null ? "" : r.from()).append(",to,").append(r.to()).append('\n');
+        b.append("label,\"").append(RECON_LABEL.replace("\"", "\"\"")).append("\"\n");
+        b.append("account,name,type,common,ind_as_only,us_gaap_only,ind_as_total,us_gaap_total,difference\n");
+        for (LedgerReconRow x : r.rows()) b.append(x.code()).append(",\"").append(x.name() == null ? "" : x.name().replace("\"", "\"\"")).append("\",").append(x.type() == null ? "" : x.type()).append(',').append(x.common()).append(',').append(x.indAsOnly()).append(',')
+                .append(x.usGaapOnly()).append(',').append(x.indAs()).append(',').append(x.usGaap()).append(',').append(x.difference()).append('\n');
+        b.append("check,\"Ind AS ledger balances\",").append(r.indAsBalanced()).append('\n');
+        b.append("check,\"US GAAP ledger balances\",").append(r.usGaapBalanced()).append('\n');
+        b.append("check,\"Each ledger agrees to its trial balance\",").append(r.agreesToTrialBalances()).append('\n');
+        b.append("profit,\"Ind AS\",").append(r.indAsProfit()).append(",\"US GAAP\",").append(r.usGaapProfit()).append(",difference,").append(r.profitDifference()).append('\n');
+        b.append("result,\"").append(r.reconciled() ? "RECONCILED" : "DOES NOT RECONCILE").append("\"\n");
+        for (ScopedEntry e : r.adjustments()) b.append("adjustment,").append(e.number()).append(',').append(e.date()).append(',').append(e.scope()).append(",\"").append(e.narration() == null ? "" : e.narration().replace("\"", "\"\"")).append("\",").append(e.amount()).append('\n');
+        b.append("sign-off,\"Prepared by (name)\",,\"Date\",\n");
+        b.append("sign-off,\"Reviewed by chartered accountant (name, membership number)\",,\"Date\",\n");
+        b.append("sign-off,\"Signature\",,,\n");
+        return b.toString();
     }
 }

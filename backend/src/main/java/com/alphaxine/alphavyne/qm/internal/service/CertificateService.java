@@ -1,6 +1,7 @@
 package com.alphaxine.alphavyne.qm.internal.service;
 
 import com.alphaxine.alphavyne.platform.common.PlatformException;
+import com.alphaxine.alphavyne.platform.common.pdf.PdfBuilder;
 import com.alphaxine.alphavyne.platform.common.records.Data;
 import com.alphaxine.alphavyne.platform.common.records.Doc;
 import com.alphaxine.alphavyne.platform.common.records.Qty;
@@ -130,4 +131,48 @@ public class CertificateService {
         out.put("decision", Data.str(c.data(), "decision")); out.put("issuedAt", Data.str(c.data(), "issuedAt")); out.put("issuedBy", c.createdBy()); out.put("seal", Data.str(c.data(), "seal")); out.put("rows", rows);
         return out;
     }
+
+    /**
+     * The certificate as a PDF (shared {@code PdfBuilder}): facts, the characteristic table (measured values on a material test certificate), the usage decision and the seal. A revoked certificate carries
+     * a REVOKED watermark. The seal proves integrity; the PDF is not an electronic signature (approval A-22) and says so.
+     */
+    @SuppressWarnings("unchecked")
+    public byte[] pdf(String number) {
+        Map<String, Object> c = print(number);
+        boolean mtc = "MTC".equals(c.get("certType")), revoked = "REVOKED".equals(c.get("status"));
+        String seal = String.valueOf(c.get("seal"));
+        PdfBuilder b = new PdfBuilder("Certificate " + c.get("number") + " | seal " + seal.substring(0, Math.min(16, seal.length())));
+        if (revoked) b.watermark("REVOKED");
+        double w = b.usable();
+        b.text(mtc ? "MATERIAL TEST CERTIFICATE" : "CERTIFICATE OF CONFORMANCE", PdfBuilder.MARGIN, w, 16, true, PdfBuilder.Align.LEFT).advance(24);
+        String[][] facts = {{"Certificate", String.valueOf(c.get("number"))}, {"Status", String.valueOf(c.get("status"))}, {"Material", String.valueOf(c.get("material"))}, {"Inspection lot", String.valueOf(c.get("lot"))},
+                {"Lot quantity", String.valueOf(c.get("quantity"))}, {"Supplier", String.valueOf(nz(c.get("supplier")))}, {"Standard or specification", String.valueOf(nz(c.get("standard")))}, {"Issued to", String.valueOf(nz(c.get("recipient")))},
+                {"Usage decision", String.valueOf(nz(c.get("decision"))) + (c.get("issuedBy") == null ? "" : " (issued by " + c.get("issuedBy") + ")")}, {"Issued at", String.valueOf(nz(c.get("issuedAt")))}};
+        for (String[] f : facts) {
+            b.ensure(14);
+            b.text(f[0], PdfBuilder.MARGIN, 150, 9, true, PdfBuilder.Align.LEFT);
+            b.text(f[1], PdfBuilder.MARGIN + 155, w - 155, 9, false, PdfBuilder.Align.LEFT);
+            b.advance(13);
+        }
+        b.advance(8).rule().advance(8);
+        var L = PdfBuilder.Align.LEFT; var R = PdfBuilder.Align.RIGHT;
+        List<PdfBuilder.Col> cols = mtc
+                ? List.of(new PdfBuilder.Col("Characteristic", 190, L), new PdfBuilder.Col("Unit", 45, L), new PdfBuilder.Col("Lower", 60, R), new PdfBuilder.Col("Upper", 60, R), new PdfBuilder.Col("Measured", 65, R), new PdfBuilder.Col("Result", 95, L))
+                : List.of(new PdfBuilder.Col("Characteristic", 250, L), new PdfBuilder.Col("Unit", 60, L), new PdfBuilder.Col("Lower", 70, R), new PdfBuilder.Col("Upper", 70, R), new PdfBuilder.Col("Result", 65, L));
+        List<List<String>> rows = new ArrayList<>();
+        for (Map<String, Object> r : (List<Map<String, Object>>) c.get("rows")) {
+            List<String> row = new ArrayList<>(List.of(String.valueOf(r.get("characteristic")), String.valueOf(nz(r.get("unit"))), String.valueOf(nz(r.get("lower"))), String.valueOf(nz(r.get("upper")))));
+            if (mtc) row.add(String.valueOf(nz(r.get("measured"))));
+            row.add(String.valueOf(nz(r.get("verdict"))));
+            rows.add(row);
+        }
+        b.table(cols, rows, 9);
+        b.advance(12);
+        b.paragraph("Seal (SHA-256 over the certified content): " + seal, PdfBuilder.MARGIN, w, 8, false);
+        b.paragraph("The seal proves that the content has not changed since issue; verify it in the Quality module against the stored certificate. It is not an electronic signature.", PdfBuilder.MARGIN, w, 8, false);
+        if (revoked) b.paragraph("This certificate has been REVOKED and is no longer valid.", PdfBuilder.MARGIN, w, 10, true);
+        return b.build();
+    }
+
+    private static Object nz(Object o) { return o == null ? "-" : o; }
 }

@@ -25,10 +25,48 @@ public class RecordsController {
 
     private final DocEngine engine;
     private final ReferenceService refs;
+    private final RecordExportService exports;
 
-    public RecordsController(DocEngine engine, ReferenceService refs) {
+    public RecordsController(DocEngine engine, ReferenceService refs, RecordExportService exports) {
         this.engine = engine;
         this.refs = refs;
+        this.exports = exports;
+    }
+
+    @GetMapping("/export-status")
+    @RequireAuthenticated
+    public Map<String, Object> exportStatus() { return Map.of("enabled", exports.enabled()); }
+
+    /** CSV of a document list as the caller sees it (needs the kind's read permission, checked by the engine; off until records.export.enabled). */
+    @GetMapping("/export/{module}/{kind}")
+    @RequireAuthenticated
+    public Map<String, Object> export(@PathVariable("module") String module, @PathVariable("kind") String kind, @org.springframework.web.bind.annotation.RequestParam(name = "company", required = false) String company,
+                                      @org.springframework.web.bind.annotation.RequestParam(name = "status", required = false) String status, @org.springframework.web.bind.annotation.RequestParam(name = "q", required = false) String q,
+                                      @org.springframework.web.bind.annotation.RequestParam(name = "format", required = false) String format) {
+        return exports.export(module, kind.toUpperCase(java.util.Locale.ROOT), company, status, q, format, CurrentUser.require());
+    }
+
+    /**
+     * OData-style list of one document kind (PLATFORM-110): {@code $filter}, {@code $orderby}, {@code $top}, {@code $skip}, {@code $count}, {@code $expand} (linked documents of the page, read as the caller). The kind's read permission, organisation scope, row rules and field masking
+     * apply exactly as for the list screens (the engine does that); the filter only narrows what the caller already sees.
+     */
+    @GetMapping("/query/{module}/{kind}")
+    @RequireAuthenticated
+    public Map<String, Object> query(@PathVariable("module") String module, @PathVariable("kind") String kind,
+                                     @org.springframework.web.bind.annotation.RequestParam(name = "$filter", required = false) String filter,
+                                     @org.springframework.web.bind.annotation.RequestParam(name = "$orderby", required = false) String orderby,
+                                     @org.springframework.web.bind.annotation.RequestParam(name = "$top", required = false) Integer top,
+                                     @org.springframework.web.bind.annotation.RequestParam(name = "$skip", required = false) Integer skip,
+                                     @org.springframework.web.bind.annotation.RequestParam(name = "$expand", required = false) String expand) {
+        List<com.alphaxine.alphavyne.platform.common.records.Doc> all = engine.list(module, kind.toUpperCase(java.util.Locale.ROOT), com.alphaxine.alphavyne.platform.common.records.RecordStore.Query.of(kind.toUpperCase(java.util.Locale.ROOT)).limit(5000), CurrentUser.require());
+        List<com.alphaxine.alphavyne.platform.common.records.Doc> matched = com.alphaxine.alphavyne.platform.common.records.DocQuery.apply(all, filter, orderby, top, skip);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("@count", matched.size());
+        List<com.alphaxine.alphavyne.platform.common.records.Doc> page = com.alphaxine.alphavyne.platform.common.records.DocQuery.page(matched, top, skip);
+        out.put("value", page);
+        if (expand != null && !expand.isBlank()) out.put("expanded", QueryExpand.expand(engine, module, kind.toUpperCase(java.util.Locale.ROOT), page, expand, CurrentUser.require()));
+        out.put("truncated", all.size() >= 5000);
+        return out;
     }
 
     @GetMapping("/meta/{module}")

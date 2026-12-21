@@ -15,6 +15,12 @@ public interface InspectionApi {
     /** In-process inspection (QM-002): opens a lot for the process step (production operation number) when an active IN_PROCESS plan for that material, plant and step exists. */
     default Optional<String> createStepLot(String material, String plant, String step, String reference, long qtyMilli, String actor) { return Optional.empty(); }
 
+    /**
+     * Goods receipt (wave 9b): whether the receipt line must be inspected. Like {@link #hasPlan} but supplier-aware: with dynamic modification on, a receipt from a supplier whose quality score
+     * qualifies may be skipped, and the skip is recorded (a skipped-receipt document) in the caller's transaction. Call it once per receipt line, and open the lot when it says true.
+     */
+    default boolean inspectionRequired(String material, String plant, String origin, String supplier, String reference) { return hasPlan(material, plant, origin); }
+
     /** True when an active inspection plan exists for the material, plant and origin (so that a goods receipt can go to quality stock). */
     default boolean hasPlan(String material, String plant, String origin) { return false; }
 

@@ -1,0 +1,40 @@
+# Prometheus alert RULES for the AlphaVyne business gauges (PLATFORM-067). Rules only: where an alert is DELIVERED (mail, chat, pager) is decision A-1209 and is not made here.
+# The gauges exist only while the configuration item ops.metrics.business_enabled is on (otherwise they read NaN and no rule fires).
+groups:
+  - name: alphavyne-business
+    rules:
+      - alert: AlphaVyneSystemCritical
+        expr: alphavyne_system_status >= 2
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "AlphaVyne system status is CRITICAL"
+          description: "Open Admin Console > System: at least one indicator is critical."
+      - alert: AlphaVyneSystemWarning
+        expr: alphavyne_system_status == 1
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "AlphaVyne system status is WARNING for 30 minutes"
+          description: "Open Admin Console > System: an indicator is not OK."
+      - alert: AlphaVyneJobFailed
+        expr: alphavyne_jobs_failed > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "A scheduled job failed on its last run"
+          description: "Open Admin Console > System > Scheduled jobs; the error is shown per job."
+      - alert: AlphaVyneJobStale
+        expr: alphavyne_jobs_stale > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "A scheduled job has not run for several intervals"
+          description: "The job timer may be off (alphavyne.jobs.enabled) or the node is down."
+      - alert: AlphaVyneCriticalIndicators
+        expr: alphavyne_indicators_critical > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} critical indicator(s)"
+          description: "See alphavyne_indicator_severity{key=...} for which ones."

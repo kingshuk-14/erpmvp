@@ -60,6 +60,11 @@ public class ConfigController {
     @RequirePermission(ConfigPermissions.ITEM_EXPORT)
     public Map<String, Object> export() { return service.exportBundle(CurrentUser.username()); }
 
+    /** Compares a bundle with the active configuration here; changes nothing (PLATFORM-082). */
+    @PostMapping("/transport/diff")
+    @RequirePermission(ConfigPermissions.ITEM_IMPORT)
+    public Map<String, Object> diff(@RequestBody Map<String, Object> bundle) { return service.diffBundle(bundle); }
+
     @PostMapping("/transport/import")
     @RequirePermission(ConfigPermissions.ITEM_IMPORT)
     public ImportResult importBundle(@RequestBody Map<String, Object> bundle) {

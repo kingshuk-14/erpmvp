@@ -43,9 +43,16 @@ public class PlmService implements PlmApi {
 
     RecordStore store() { return stores.of("plm"); }
 
+    private PlmW4Service w4;
+
+    /** Wave W4 rules (optional so that the module works without them; every behaviour is behind a switch that defaults to off). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setW4(PlmW4Service w4) { this.w4 = w4; }
+
     // ---- BOM -------------------------------------------------------------------------------------------------------------------------------
 
-    public Doc bomBeforeSave(Doc d) {
+    public Doc bomBeforeSave(Doc in) {
+        Doc d = w4 == null ? in : w4.bomSave(in);
         List<String> errors = new ArrayList<>();
         String product = Data.str(d.data(), "material");
         if (Qty.milli(d.data().get("baseQty")) <= 0) errors.add("The base quantity must be positive.");
@@ -68,7 +75,12 @@ public class PlmService implements PlmApi {
         return d.withData(m);
     }
 
-    public Doc routingBeforeSave(Doc d) {
+    public Doc routingBeforeSave(Doc in) {
+        Doc out = routingBase(in);
+        return w4 == null ? out : w4.routingSave(out);
+    }
+
+    private Doc routingBase(Doc d) {
         List<String> errors = new ArrayList<>();
         Set<Long> nos = new HashSet<>();
         int i = 0;
@@ -91,8 +103,8 @@ public class PlmService implements PlmApi {
     public Doc release(Doc d, String kind, Map<String, Object> params) {
         String material = Data.str(d.data(), "material"), plant = Data.str(d.data(), "plant");
         LocalDate from = LocalDate.parse(Data.str(d.data(), "validFrom"));
-        List<Doc> released = store().list(RecordStore.Query.of(kind).status("RELEASED").data("material", material).limit(500)).stream().filter(x -> plant.equals(Data.str(x.data(), "plant")) && bomClass(x).equals(bomClass(d))).toList();
-        if (PlmDocTypes.BOM.equals(kind)) { checkMbomGates(d); StandardPartRules.checkBom(store(), config, d); }
+        List<Doc> released = store().list(RecordStore.Query.of(kind).status("RELEASED").data("material", material).limit(500)).stream().filter(x -> plant.equals(Data.str(x.data(), "plant")) && bomClass(x).equals(bomClass(d)) && sameAlternative(x, d)).toList();
+        if (PlmDocTypes.BOM.equals(kind)) { if (w4 != null) w4.bomRelease(d); checkMbomGates(d); StandardPartRules.checkBom(store(), config, d); }
         Doc frozen = released.isEmpty() || !config.bool(PlmConfigKeys.FREEZE_REQUIRES_CHANGE, null) ? null : frozenBaseline(material, plant).orElse(null);
         if (!released.isEmpty()) {
             if (config.bool(PlmConfigKeys.REQUIRE_CHANGE, null) || frozen != null) {
@@ -126,7 +138,14 @@ public class PlmService implements PlmApi {
     }
 
     /** An engineering BOM is kept apart from the manufacturing BOMs that planning, costing and production use; a BOM without a type counts as a manufacturing BOM. */
-    static String bomClass(Doc d) { return "EBOM".equals(Data.str(d.data(), "bomType")) ? "EBOM" : "MFG"; }
+    static String bomClass(Doc d) {
+        if ("EBOM".equals(Data.str(d.data(), "bomType"))) return "EBOM";
+        String u = Data.str(d.data(), "usage");
+        return u == null || "PRODUCTION".equals(u) ? "MFG" : u;
+    }
+
+    /** Alternative BOMs (W4) supersede one another only within the same alternative; without the switch every BOM has the one alternative. */
+    private boolean sameAlternative(Doc a, Doc b) { return w4 == null || !w4.on(com.alphaxine.alphavyne.plm.api.PlmW4.CFG_ALTERNATIVES) || PlmW4Service.alternativeOf(a).equals(PlmW4Service.alternativeOf(b)); }
 
     /** A manufacturing BOM that was derived from an engineering BOM can only be released once its transformation has passed every review gate and been published (PLM-002). */
     private void checkMbomGates(Doc bom) {
@@ -150,8 +169,12 @@ public class PlmService implements PlmApi {
     }
 
     private Optional<Doc> valid(String kind, String material, String plant, LocalDate on) {
+        if (PlmDocTypes.BOM.equals(kind) && w4 != null && w4.on(com.alphaxine.alphavyne.plm.api.PlmW4.CFG_ALTERNATIVES)) {
+            Doc p = w4.primary(w4.validBoms(material, plant, on));
+            if (p != null) return Optional.of(p);
+        }
         return store().list(RecordStore.Query.of(kind).data("material", material).limit(500)).stream()
-                .filter(x -> ("RELEASED".equals(x.status()) || "OBSOLETE".equals(x.status())) && plant.equals(Data.str(x.data(), "plant")) && !"EBOM".equals(Data.str(x.data(), "bomType")))
+                .filter(x -> ("RELEASED".equals(x.status()) || "OBSOLETE".equals(x.status())) && plant.equals(Data.str(x.data(), "plant")) && !"EBOM".equals(Data.str(x.data(), "bomType")) && PlmW4Service.planning(x))
                 .filter(x -> !LocalDate.parse(Data.str(x.data(), "validFrom")).isAfter(on) && (Data.str(x.data(), "validTo") == null || !LocalDate.parse(Data.str(x.data(), "validTo")).isBefore(on)))
                 .max(java.util.Comparator.comparing(x -> Data.str(x.data(), "validFrom")));
     }
@@ -166,9 +189,27 @@ public class PlmService implements PlmApi {
         return new ArrayList<>(out);
     }
 
+    private Optional<Doc> releasedByNumber(String kind, String number) {
+        return store().find(kind, number).filter(x -> "RELEASED".equals(x.status()) || "OBSOLETE".equals(x.status())).filter(x -> !"EBOM".equals(Data.str(x.data(), "bomType")));
+    }
+
+    @Override
+    public Optional<BomView> bomByNumber(String number) {
+        return releasedByNumber(PlmDocTypes.BOM, number).flatMap(d -> bomView(d, Data.str(d.data(), "material"), Data.str(d.data(), "plant")));
+    }
+
+    @Override
+    public Optional<RoutingView> routingByNumber(String number) {
+        return releasedByNumber(PlmDocTypes.ROUTING, number).flatMap(d -> routingView(d, Data.str(d.data(), "material"), Data.str(d.data(), "plant")));
+    }
+
     @Override
     public Optional<BomView> releasedBom(String material, String plant, LocalDate on) {
-        return valid(PlmDocTypes.BOM, material, plant, on).map(d -> {
+        return valid(PlmDocTypes.BOM, material, plant, on).flatMap(d -> bomView(d, material, plant));
+    }
+
+    private Optional<BomView> bomView(Doc d, String material, String plant) {
+        return Optional.of(d).map(x -> {
             List<Component> cs = new ArrayList<>();
             for (Map<String, Object> l : Data.lines(d.data())) cs.add(new Component(Data.str(l, "component"), Qty.milli(l, "qtyMilli") != 0 ? Data.lng(l, "qtyMilli") : Qty.milli(l.get("qty")), Data.str(l, "uom"), l.get("scrapBp") == null ? 0 : Data.lng(l, "scrapBp")));
             return new BomView(d.number(), Data.str(d.data(), "version"), material, plant, Data.lng(d.data(), "baseQtyMilli"), Data.str(d.data(), "uom"), cs);
@@ -177,7 +218,11 @@ public class PlmService implements PlmApi {
 
     @Override
     public Optional<RoutingView> releasedRouting(String material, String plant, LocalDate on) {
-        return valid(PlmDocTypes.ROUTING, material, plant, on).map(d -> {
+        return valid(PlmDocTypes.ROUTING, material, plant, on).flatMap(d -> routingView(d, material, plant));
+    }
+
+    private Optional<RoutingView> routingView(Doc d0, String material, String plant) {
+        return Optional.of(d0).map(d -> {
             List<Operation> ops = new ArrayList<>();
             for (Map<String, Object> l : Data.lines(d.data())) {
                 Doc wc = store().find("ref." + PlmDocTypes.WORK_CENTRE, Data.str(l, "workCentre")).orElse(null);

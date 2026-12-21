@@ -15,6 +15,7 @@ export const ENTRY_TYPES = {
   STANDARD: { label: 'Journal voucher' },
   ADJUSTING: { label: 'Adjusting entry' },
   OPENING: { label: 'Opening balance' },
+  MIGRATION: { label: 'Data migration' },
   REVERSAL: { label: 'Reversal' },
 };
 

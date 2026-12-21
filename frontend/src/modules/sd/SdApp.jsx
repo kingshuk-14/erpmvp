@@ -4,19 +4,34 @@ import { Async, Badge, Card, Empty, PageHeader } from '../../components/ui.jsx';
 import { useQuery } from '../../api.js';
 import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
 import { Feedback, useAction } from '../../admin/common.jsx';
+import { OutputExtras } from './SdA1.jsx';
 import ModuleShell from '../../docs/ModuleShell.jsx';
 import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { sd } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
+import { downloadPdf } from '../../docs/pdfDownload.js';
+import { FxBox } from '../../docs/FxBox.jsx';
 import { ContractStatus, QuoteCosting, RecurringRun, SubscriptionPeriods } from './SdExtPages.jsx';
+import { a1Page } from '../a1/A1Reports.jsx';
+import { w3ActionPage } from '../w3/actions.jsx';
+import { w2ActionPage } from '../w2/actions.jsx';
+import { BillingRun, PriceMassChange } from './SdB2.jsx';
+const SdCreditReviews = a1Page('sd-credit-reviews'), SdBacklog = a1Page('sd-backlog'), SdBillingList = a1Page('sd-billing-list'), SdSales = a1Page('sd-sales');
+const SdCreditHistory = a1Page('sd-credit-history'), SdCommissionPreview = a1Page('sd-commission-preview'), SdRebateAccrual = a1Page('sd-rebate-accrual'), SdRealisation = a1Page('sd-realisation'), SdScheduleDue = a1Page('sd-schedule-due'), SdCommissionBuild = w2ActionPage('sd-commission-build');
+const SdDeliveryProposal = a1Page('sd-delivery-proposal'), SdProfitability = a1Page('sd-profitability'), SdPackingPdf = a1Page('sd-packing-pdf'), SdLabels = a1Page('sd-labels');
+const SdShortage = a1Page('sd-shortage'), SdPackingList = a1Page('sd-packing-list'), SdBillingGroups = a1Page('sd-billing-groups'), SdSerialTrace = a1Page('sd-serial-trace'), SdCopy = w3ActionPage('sd-copy'), SdVariantCheck = w3ActionPage('sd-variant-check');
+const SdMargin = a1Page('sd-margin'), SdSalesAreas = a1Page('sd-sales-areas'), SdIncomplete = a1Page('sd-incomplete'), SdHierarchy = a1Page('sd-hierarchy');
 
 const NAV = [
   ['/sd/open-orders', 'Open orders', 'sd.openorders.read'],
   ['/sd/quotation', 'Quotations', 'sd.quotation.read'],
   ['/sd/order', 'Sales orders', 'sd.order.read'],
+  ['/sd/sochange', 'Sales order changes', 'sd.sochange.read'],
   ['/sd/delivery', 'Deliveries', 'sd.delivery.read'],
   ['/sd/billing', 'Billing documents', 'sd.billing.read'],
   ['/sd/projbill', 'Project invoices', 'sd.projbill.read'],
+  ['/sd/svcinv', 'Service invoices (no delivery)', 'sd.svcinv.read'],
+  ['/sd/billreq', 'Credit and debit memo requests', 'sd.billreq.read'],
   ['/sd/contract', 'Contracts', 'sd.contract.read'],
   ['/sd/subscription', 'Recurring billing plans', 'sd.subscription.read'],
   ['/sd/recurring-run', 'Recurring billing run', 'sd.subscription.bill'],
@@ -26,7 +41,42 @@ const NAV = [
   ['/sd/pricing', 'Price simulator', 'sd.pricing.read'],
   ['/sd/costing', 'Quote costing', 'sd.costing.read'],
   ['/sd/credit', 'Credit exposure', 'sd.credit.read'],
+  ['/sd/credit-reviews', 'Credit reviews due', 'sd.creditreview.read'],
+  ['/sd/backlog', 'Order backlog', 'sd.salesreport.read'],
+  ['/sd/billing-list', 'Billing list', 'sd.salesreport.read'],
+  ['/sd/sales', 'Sales analysis', 'sd.salesreport.read'],
+  ['/sd/inquiry', 'Inquiries', 'sd.inquiry.read'],
+  ['/sd/margin', 'Sales margin', 'sd.margin.read'],
+  ['/sd/sales-areas', 'Sales by sales area', 'sd.salesarea.report'],
+  ['/sd/incomplete', 'Incomplete documents', 'sd.incomplete.read'],
+  ['/sd/hierarchy', 'Customer hierarchy', 'sd.hierarchy.read'],
   ['/sd/atp', 'Availability check', 'sd.atp.read'],
+  ['/sd/billing-run', 'Billing due list and run', 'sd.billingduelist.read'],
+  ['/sd/mass-change', 'Price mass change', 'sd.condition.masschange'],
+  ['/sd/credit_case', 'Credit review cases', 'sd.credit_case.read'],
+  ['/sd/credit-history', 'Credit review history', 'sd.creditcase.history'],
+  ['/sd/commission_stmt', 'Commission statements', 'sd.commission_stmt.read'],
+  ['/sd/commission-preview', 'Commission preview', 'sd.commission.read'],
+  ['/sd/commission-build', 'Build a commission statement', 'sd.commission.build'],
+  ['/sd/rebate_agreement', 'Rebate agreements', 'sd.rebate_agreement.read'],
+  ['/sd/rebate-accrual', 'Rebate accrual', 'sd.rebate.read_accrual'],
+  ['/sd/export_realisation', 'Export realisation', 'sd.export_realisation.read'],
+  ['/sd/realisation-open', 'Realisation open items', 'sd.realisation.report'],
+  ['/sd/order_schedule', 'Delivery schedules', 'sd.order_schedule.read'],
+  ['/sd/schedule-due', 'Schedule lines due', 'sd.schedule.report'],
+  ['/sd/copy', 'Copy a sales document', 'sd.copy.create'],
+  ['/sd/shortage', 'Stock shortage list', 'sd.shortage.report'],
+  ['/sd/billing-groups', 'Deliveries to bill together', 'sd.billing.groups'],
+  ['/sd/packing', 'Packing of deliveries', 'sd.packing.read'],
+  ['/sd/packing-list', 'Packing list of a delivery', 'sd.packing.report'],
+  ['/sd/sched_agreement', 'Scheduling agreements', 'sd.sched_agreement.read'],
+  ['/sd/delivery-proposal', 'Delivery proposal', 'sd.delivery.proposal'],
+  ['/sd/profitability', 'Profitability analysis', 'sd.profitability.read'],
+  ['/sd/packing-pdf', 'Packing list PDF', 'sd.delivery.paperwork'],
+  ['/sd/labels', 'Shipping labels PDF', 'sd.delivery.paperwork'],
+  ['/sd/variant-check', 'Check a variant configuration', 'sd.variant.configure'],
+  ['/sd/serial-trace', 'Serial number trace', 'sd.packing.report'],
+  ['/sd/down_payment', 'Down payment requests', 'sd.down_payment.read'],
 ];
 const R = '/sd';
 const money = (v) => showValue({ type: 'MONEY' }, v);
@@ -167,13 +217,34 @@ function DeliveryExtras({ doc }) {
   );
 }
 
+function InvoicePrint({ doc }) {
+  const { can } = useAuth();
+  const [run, st] = useAction();
+  const q = useQuery(() => (doc.status === 'POSTED' && can('sd.billing.print') ? sd.invoiceStatus(doc.number) : Promise.resolve(null)), [doc.number, doc.status]);
+  if (doc.status !== 'POSTED' || !can('sd.billing.print')) return null;
+  return (
+    <Card title="Invoice document">
+      <Feedback state={st} />
+      <Async q={q}>{(s) => s && (s.enabled ? (
+        <>
+          {s.layoutWarning && <p role="alert">{s.layoutWarning}</p>}
+          <button type="button" className="btn" onClick={() => run(async () => { downloadPdf(await sd.invoicePdf(doc.number)); return true; }, 'Invoice PDF downloaded.')}>Download invoice PDF</button>
+        </>
+      ) : <p className="muted">Invoice print is switched off (setting a17.invoice_pdf_enabled).</p>)}</Async>
+    </Card>
+  );
+}
+
 function BillingExtras({ doc }) {
   const q = useQuery(() => (doc.status === 'POSTED' ? sd.paymentStatus(doc.number) : Promise.resolve(null)), [doc.number, doc.status, doc.version]);
   if (doc.status !== 'POSTED') return null;
   return (
+    <>
+    <InvoicePrint doc={doc} />
     <Card title="Payment status">
       <Async q={q}>{(s) => s && <p role="status"><Badge tone={s.status === 'PAID' ? 'green' : s.status === 'PARTIALLY_PAID' ? 'brown' : 'gray'}>{s.status}</Badge> open <span className="num">{money(s.open)}</span> of <span className="num">{money(s.amount)}</span>. Apply customer receipts under Finance, Customer receipts.</p>}</Async>
     </Card>
+    </>
   );
 }
 
@@ -192,6 +263,11 @@ function ReturnExtras({ doc }) {
 }
 
 const extras = (doc, type) => {
+  if (['QUOTATION', 'ORDER', 'BILLING'].includes(type.kind)) return <><OutputExtras doc={doc} kind={type.kind} />{extras0(doc, type)}</>;
+  return extras0(doc, type);
+};
+const extras0 = (doc, type) => {
+  if (['ORDER', 'BILLING', 'CREDIT_MEMO'].includes(type.kind) && doc.data?.docRate) return <>{type.kind === 'ORDER' ? <OrderExtras doc={doc} /> : type.kind === 'BILLING' ? <BillingExtras doc={doc} /> : null}<FxBox doc={doc} /></>;
   if (type.kind === 'QUOTATION') return <QuotationExtras doc={doc} />;
   if (type.kind === 'ORDER') return <OrderExtras doc={doc} />;
   if (type.kind === 'DELIVERY') return <DeliveryExtras doc={doc} />;
@@ -237,6 +313,32 @@ export default function SdApp() {
           <Route path="costing" element={<QuoteCosting />} />
           <Route path="recurring-run" element={<RecurringRun />} />
           <Route path="credit" element={<CreditExposure />} />
+          <Route path="credit-reviews" element={<SdCreditReviews />} />
+          <Route path="backlog" element={<SdBacklog />} />
+          <Route path="billing-list" element={<SdBillingList />} />
+          <Route path="sales" element={<SdSales />} />
+          <Route path="margin" element={<SdMargin />} />
+          <Route path="sales-areas" element={<SdSalesAreas />} />
+          <Route path="incomplete" element={<SdIncomplete />} />
+          <Route path="hierarchy" element={<SdHierarchy />} />
+          <Route path="credit-history" element={<SdCreditHistory />} />
+          <Route path="commission-preview" element={<SdCommissionPreview />} />
+          <Route path="commission-build" element={<SdCommissionBuild />} />
+          <Route path="rebate-accrual" element={<SdRebateAccrual />} />
+          <Route path="realisation-open" element={<SdRealisation />} />
+          <Route path="schedule-due" element={<SdScheduleDue />} />
+          <Route path="copy" element={<SdCopy />} />
+          <Route path="shortage" element={<SdShortage />} />
+          <Route path="billing-groups" element={<SdBillingGroups />} />
+          <Route path="packing-list" element={<SdPackingList />} />
+          <Route path="delivery-proposal" element={<SdDeliveryProposal />} />
+          <Route path="profitability" element={<SdProfitability />} />
+          <Route path="packing-pdf" element={<SdPackingPdf />} />
+          <Route path="labels" element={<SdLabels />} />
+          <Route path="variant-check" element={<SdVariantCheck />} />
+          <Route path="serial-trace" element={<SdSerialTrace />} />
+          <Route path="billing-run" element={<BillingRun />} />
+          <Route path="mass-change" element={<PriceMassChange />} />
           <Route path=":kind" element={<DocList module="sd" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="sd" route={R} defaults={() => ({ companyCode: '1000', currency: 'INR', docDate: new Date().toISOString().slice(0, 10) })} />} />
           <Route path=":kind/:number" element={<DocDetail module="sd" route={R} extras={extras} />} />

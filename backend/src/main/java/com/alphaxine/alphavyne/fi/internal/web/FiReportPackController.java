@@ -27,14 +27,14 @@ public class FiReportPackController {
 
     @GetMapping("/{code}/run")
     @RequirePermission("fi.report.read")
-    public ReportPackService.PackRun run(@PathVariable String code, @RequestParam(name = "company") String company, @RequestParam(name = "from") String from, @RequestParam(name = "to") String to) {
+    public ReportPackService.PackRun run(@PathVariable("code") String code, @RequestParam(name = "company") String company, @RequestParam(name = "from") String from, @RequestParam(name = "to") String to) {
         CompanyScope.require(company);
         return packs.run(company, code, LocalDate.parse(from), LocalDate.parse(to));
     }
 
     @GetMapping("/{code}/export")
     @RequirePermission("fi.report.read")
-    public java.util.Map<String, Object> export(@PathVariable String code, @RequestParam(name = "company") String company, @RequestParam(name = "from") String from, @RequestParam(name = "to") String to) {
+    public java.util.Map<String, Object> export(@PathVariable("code") String code, @RequestParam(name = "company") String company, @RequestParam(name = "from") String from, @RequestParam(name = "to") String to) {
         CompanyScope.require(company);
         return com.alphaxine.alphavyne.platform.common.records.Data.mapOf("filename", code + ".csv", "mediaType", "text/csv", "content", packs.csv(packs.run(company, code, LocalDate.parse(from), LocalDate.parse(to))));
     }

@@ -155,6 +155,7 @@ public class SchedulingService {
         Map<String, Long> hours = hoursByCentre(plant);
         Map<String, Res> res = resources(plant);
         Map<String, List<Req>> reqs = requirements(res);
+        CapacityProfiles prof = new CapacityProfiles(stores, config, plant);
         Map<String, Long> work = new LinkedHashMap<>(load);
         long queue = Math.max(0, config.number(PpConfigKeys.QUEUE_DAYS, null));
         LocalDate cursor = cal.workday(start);
@@ -169,7 +170,7 @@ public class SchedulingService {
             int guard = 0;
             while (need > 0) {
                 if (++guard > 3650) throw new PlatformException.Invalid("Work centre " + wc + " has no capacity in the next ten years; check its hours per day, its labour pools and tools.");
-                long free = freeOn(wc, date, cap, work, res, reqs);
+                long free = freeOn(wc, date, prof.cap(wc, date, cap), work, res, reqs);
                 if (free <= 0) { date = cal.nextWorkday(date); continue; }
                 long take = Math.min(free, need);
                 bookings.add(book(wc, date, take, work, reqs));
@@ -182,7 +183,7 @@ public class SchedulingService {
             if (first == null) first = opStart;
             last = opEnd;
             cursor = opEnd;
-            for (long i = 0; i < queue; i++) cursor = cal.nextWorkday(cursor);
+            for (long i = 0; i < prof.queueDays(wc, queue); i++) cursor = cal.nextWorkday(cursor);
         }
         LocalDate s = first == null ? cursor : first;
         return new Plan(out, s, last, cal.workdaysBetween(s, last));
@@ -197,6 +198,7 @@ public class SchedulingService {
         Map<String, Long> hours = hoursByCentre(plant);
         Map<String, Res> res = resources(plant);
         Map<String, List<Req>> reqs = requirements(res);
+        CapacityProfiles prof = new CapacityProfiles(stores, config, plant);
         Map<String, Long> work = new LinkedHashMap<>(load);
         long queue = Math.max(0, config.number(PpConfigKeys.QUEUE_DAYS, null));
         LocalDate cursor = cal.previousOrSame(finishBy);
@@ -212,7 +214,7 @@ public class SchedulingService {
             int guard = 0;
             while (need > 0) {
                 if (++guard > 3650) throw new PlatformException.Invalid("Work centre " + wc + " has no capacity in the ten years before the finish date; check its hours per day, its labour pools and tools.");
-                long free = freeOn(wc, date, cap, work, res, reqs);
+                long free = freeOn(wc, date, prof.cap(wc, date, cap), work, res, reqs);
                 if (free <= 0) { date = cal.previousWorkday(date); continue; }
                 long take = Math.min(free, need);
                 bookings.add(0, book(wc, date, take, work, reqs));
@@ -225,7 +227,7 @@ public class SchedulingService {
             if (i == ops.size() - 1) lastEnd = opEnd;
             firstStart = opStart;
             cursor = opStart;
-            for (long q = 0; q < queue; q++) cursor = cal.previousWorkday(cursor);
+            for (long q = 0; q < prof.queueDays(wc, queue); q++) cursor = cal.previousWorkday(cursor);
         }
         return new Plan(out, firstStart, lastEnd, cal.workdaysBetween(firstStart, lastEnd));
     }
@@ -300,12 +302,14 @@ public class SchedulingService {
     public List<Map<String, Object>> capacity(String plant, LocalDate from, int days) {
         Map<String, Long> hours = hoursByCentre(plant), load = load(plant, (String) null);
         PlantCalendar cal = calendar(plant);
+        CapacityProfiles prof = new CapacityProfiles(stores, config, plant);
         List<Map<String, Object>> out = new ArrayList<>();
         for (PlmApi.WorkCentre w : plm.workCentres(plant)) {
-            long cap = capacityMilli(w.code(), hours);
+            long base = capacityMilli(w.code(), hours);
             List<Map<String, Object>> rows = new ArrayList<>();
             LocalDate d = cal.workday(from);
             for (int i = 0; i < days; i++) {
+                long cap = prof.cap(w.code(), d, base);
                 long l = load.getOrDefault(w.code() + "|" + d, 0L);
                 rows.add(Data.mapOf("date", d.toString(), "capacityMilli", cap, "loadMilli", l, "utilisationBp", cap == 0 ? 0 : l * 10_000 / cap, "overloaded", l > cap));
                 d = cal.nextWorkday(d);
@@ -331,6 +335,68 @@ public class SchedulingService {
             out.add(Data.mapOf("resource", r.code(), "type", r.type(), "days", rows));
         }
         return out;
+    }
+
+    /**
+     * Capacity levelling suggestions (PP-003, wave 9b). For every work centre and working day of the window whose booked load exceeds its capacity (or the free share of a labour pool or tool),
+     * proposes to move the booking of the least urgent order (latest due date first) to the next working day with room, up to 10 working days beyond the window. It only reads: nothing is
+     * rescheduled; a planner applies a suggestion by scheduling the order again from the proposed day (automatic application is A-907). Orders already in progress are never proposed.
+     */
+    public Map<String, Object> levelling(String plant, LocalDate from, int days) {
+        Map<String, Long> hours = hoursByCentre(plant), work = new LinkedHashMap<>(load(plant, (String) null));
+        Map<String, Res> res = resources(plant);
+        Map<String, List<Req>> reqs = requirements(res);
+        PlantCalendar cal = calendar(plant);
+        List<LocalDate> window = new ArrayList<>();
+        LocalDate d0 = cal.workday(from);
+        for (int i = 0; i < days; i++) { window.add(d0); d0 = cal.nextWorkday(d0); }
+        List<LocalDate> spill = new ArrayList<>(window);
+        for (int i = 0; i < 10; i++) { spill.add(d0); d0 = cal.nextWorkday(d0); }
+        List<Doc> movable = new ArrayList<>();
+        for (Doc o : store().list(RecordStore.Query.of(PpDocTypes.PRODORDER).data("plant", plant).limit(100000))) if (("CREATED".equals(o.status()) || "RELEASED".equals(o.status()))) movable.add(o);
+        List<Object> suggestions = new ArrayList<>(), unresolved = new ArrayList<>();
+        for (PlmApi.WorkCentre w : plm.workCentres(plant)) {
+            long cap = capacityMilli(w.code(), hours);
+            for (LocalDate day : window) {
+                long over = work.getOrDefault(w.code() + "|" + day, 0L) - cap;
+                if (over <= 0) continue;
+                List<Object[]> cands = new ArrayList<>();   // {order doc, op number, minutes on the day, due}
+                for (Doc o : movable) for (Map<String, Object> op : operationsOf(o)) {
+                    if (!w.code().equals(op.get("workCentre")) || !(op.get("bookings") instanceof List<?> bl)) continue;
+                    for (Object x : bl) if (x instanceof Map<?, ?> bm && day.toString().equals(String.valueOf(bm.get("date")))) cands.add(new Object[] {o, Data.lng(op, "no"), Data.lng(Data.mapOf("v", bm.get("minutesMilli")), "v"), Data.str(o.data(), "dueDate")});
+                }
+                cands.sort((a, b) -> {
+                    String da = a[3] == null ? "9999-99-99" : (String) a[3], db = b[3] == null ? "9999-99-99" : (String) b[3];
+                    int c = db.compareTo(da);                                   // latest due date first: the least urgent order gives way
+                    return c != 0 ? c : Long.compare((Long) b[2], (Long) a[2]);
+                });
+                for (Object[] c : cands) {
+                    if (over <= 0) break;
+                    long want = Math.min((Long) c[2], over);
+                    LocalDate target = null; long free = 0;
+                    for (LocalDate t : spill) {
+                        if (!t.isAfter(day)) continue;
+                        long f = freeOn(w.code(), t, cap, work, res, reqs);
+                        if (f > 0) { target = t; free = f; break; }
+                    }
+                    if (target == null) break;
+                    long move = Math.min(want, free);
+                    work.merge(w.code() + "|" + day, -move, Long::sum);
+                    for (Req r : reqs.getOrDefault(w.code(), List.of())) work.merge("res:" + r.resource() + "|" + day, -((move * r.ratioPct() + 99) / 100), Long::sum);
+                    book(w.code(), target, move, work, reqs);
+                    over -= move;
+                    Doc o = (Doc) c[0];
+                    String due = (String) c[3];
+                    Map<String, Object> sg = Data.mapOf("workCentre", w.code(), "order", o.number(), "operation", c[1], "fromDate", day.toString(), "toDate", target.toString(), "minutesMilli", move, "dueDate", due,
+                            "lateRisk", due != null && target.isAfter(LocalDate.parse(due)));
+                    sg.put("action", "Schedule " + o.number() + " again from " + target + " (operation " + c[1] + " moves from " + day + ").");
+                    suggestions.add(sg);
+                }
+                if (over > 0) unresolved.add(Data.mapOf("workCentre", w.code(), "date", day.toString(), "overMilli", over));
+            }
+        }
+        return Data.mapOf("plant", plant, "from", window.isEmpty() ? null : window.get(0).toString(), "days", days, "suggestions", suggestions, "unresolved", unresolved,
+                "note", "Suggestions only: nothing was moved. Apply one by scheduling the order again from the proposed day; operations after the moved one follow the order's own sequence.");
     }
 
     public static final List<String> RULES = List.of("FIFO", "EDD", "SPT", "CRITICAL_RATIO");

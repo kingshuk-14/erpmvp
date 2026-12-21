@@ -93,11 +93,12 @@ public class OpenItemImporter implements ImportHandler {
         String local = org.companyCurrency(company).orElse(null);
         if (local == null) r.error("Company code " + company + " does not exist or is inactive in the organisation structure.");
         if (!kind.equals("AR") && !kind.equals("AP")) r.error("Kind must be AR or AP.");
+        if (r.opt("currency") != null) { try { ImportParse.currency(r.get("currency")); } catch (IllegalArgumentException e) { r.error("Currency: " + e.getMessage()); } }
         String ccy = r.opt("currency") == null ? local : r.get("currency");
         int mu = ccy == null ? -1 : md.currencyMinorUnits(ccy).orElse(-1);
         if (ccy != null && mu < 0) r.error("Currency " + ccy + " does not exist.");
         LocalDate date = null;
-        try { date = ImportParse.date(r.get("postingDate")); } catch (IllegalArgumentException e) { r.error("Posting date: " + e.getMessage()); }
+        try { date = ImportParse.dateBetween(r.get("postingDate"), java.time.LocalDate.of(1990, 1, 1), java.time.LocalDate.of(2100, 12, 31)); } catch (IllegalArgumentException e) { r.error("Posting date: " + e.getMessage()); }
         long amount = 0;
         if (mu >= 0) {
             try { amount = ImportParse.money(r.get("amount"), mu); if (amount == 0) r.error("Amount must not be zero."); } catch (IllegalArgumentException e) { r.error("Amount: " + e.getMessage()); }
@@ -136,7 +137,7 @@ public class OpenItemImporter implements ImportHandler {
         List<Item> ok = new ArrayList<>();
         for (ImportRow r : rows) { Item i = parse(cx, r, accounts); if (i != null) ok.add(i); }
         for (List<Item> g : OpeningSupport.group(ok, OpenItemImporter::groupKey).values()) {
-            Draft d = new Draft(g.get(0).company(), g.get(0).date(), EntryType.OPENING, EntryScope.ALL, "Open items " + g.get(0).kind(), "OPEN_ITEM", lines(g), null);
+            Draft d = new Draft(g.get(0).company(), g.get(0).date(), EntryType.MIGRATION, EntryScope.ALL, "Open items " + g.get(0).kind(), "OPEN_ITEM", lines(g), null);
             OpeningSupport.dryRun(ledger, d, g.stream().map(Item::row).toList());
         }
     }

@@ -29,10 +29,11 @@ public class PsController {
     private final com.alphaxine.alphavyne.ps.internal.service.ResourceService resources;
     private final com.alphaxine.alphavyne.ps.internal.service.LabourCostService labour;
     private final com.alphaxine.alphavyne.ps.internal.service.WipService wip;
+    private final com.alphaxine.alphavyne.ps.internal.service.LedgerReconciliationService ledgerRecon;
 
     public PsController(DocEngine engine, ProjectService projects, com.alphaxine.alphavyne.ps.internal.service.EvmService evm, com.alphaxine.alphavyne.ps.internal.service.StageGateService gates, com.alphaxine.alphavyne.ps.internal.service.PortfolioService portfolio,
-            com.alphaxine.alphavyne.ps.internal.service.NetworkService networks, com.alphaxine.alphavyne.ps.internal.service.ResourceService resources, com.alphaxine.alphavyne.ps.internal.service.TemplateService templates, com.alphaxine.alphavyne.ps.internal.service.LabourCostService labour, com.alphaxine.alphavyne.ps.internal.service.WipService wip) {
-        this.labour = labour; this.wip = wip; this.templates = templates; this.networks = networks; this.resources = resources; this.portfolio = portfolio; this.engine = engine; this.projects = projects; this.evm = evm; this.gates = gates; }
+            com.alphaxine.alphavyne.ps.internal.service.NetworkService networks, com.alphaxine.alphavyne.ps.internal.service.ResourceService resources, com.alphaxine.alphavyne.ps.internal.service.TemplateService templates, com.alphaxine.alphavyne.ps.internal.service.LabourCostService labour, com.alphaxine.alphavyne.ps.internal.service.WipService wip, com.alphaxine.alphavyne.ps.internal.service.LedgerReconciliationService ledgerRecon) {
+        this.ledgerRecon = ledgerRecon; this.labour = labour; this.wip = wip; this.templates = templates; this.networks = networks; this.resources = resources; this.portfolio = portfolio; this.engine = engine; this.projects = projects; this.evm = evm; this.gates = gates; }
 
     @GetMapping("/docs/{kind}")
     @RequirePermission(PsPermissions.MODULE_ACCESS)
@@ -94,6 +95,29 @@ public class PsController {
         Principal by = CurrentUser.require();
         engine.get("ps", "PROJECT", number, by);
         return labour.book(number, day(body == null ? null : body.get("from")), day(body == null ? null : body.get("to")), by);
+    }
+
+    /** Activity level of the dashboard drill-down: network activities and cost bookings of a WBS element and its children (WP-14). Read only. */
+    @GetMapping("/projects/{number}/wbs/{wbs}/activities")
+    @RequirePermission(PsPermissions.BUDGET_READ)
+    public Map<String, Object> wbsActivities(@PathVariable("number") String number, @PathVariable("wbs") String wbs) {
+        engine.get("ps", "PROJECT", number, CurrentUser.require());
+        return projects.wbsActivities(number, wbs);
+    }
+
+    /** Project actuals against the ledger, per project (WP-14). Read only: posts nothing. */
+    @GetMapping("/projects/{number}/ledger-reconciliation")
+    @RequirePermission(PsPermissions.LEDGER_RECON_READ)
+    public Map<String, Object> ledgerReconciliation(@PathVariable("number") String number) {
+        engine.get("ps", "PROJECT", number, CurrentUser.require());   // the caller's company scope applies; an unknown or foreign project is 404
+        return ledgerRecon.report(number);
+    }
+
+    /** One row per project the caller may see: variance and the unposted-in-CO / unposted-in-FI split (WP-14). Read only. */
+    @GetMapping("/ledger-reconciliation")
+    @RequirePermission(PsPermissions.LEDGER_RECON_READ)
+    public Map<String, Object> ledgerReconciliationPortfolio(@RequestParam(name = "company", required = false) String company) {
+        return ledgerRecon.portfolio(engine.list("ps", "PROJECT", RecordStore.Query.of("PROJECT").company(company).limit(10000), CurrentUser.require()));
     }
 
     /** Unbilled revenue and WIP at a period end (WP-07). Read only; says so in the banner. */

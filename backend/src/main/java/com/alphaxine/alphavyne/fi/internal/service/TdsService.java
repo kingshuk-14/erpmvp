@@ -10,6 +10,7 @@ import com.alphaxine.alphavyne.platform.common.records.Doc;
 import com.alphaxine.alphavyne.platform.common.records.RecordStore;
 import com.alphaxine.alphavyne.platform.common.records.RecordStores;
 import com.alphaxine.alphavyne.platform.config.api.ConfigApi;
+import com.alphaxine.alphavyne.platform.masterdata.api.TaxIdValidator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -43,11 +44,13 @@ public class TdsService implements TdsApi {
     private final RecordStores stores;
     private final ConfigApi config;
     private final TdsPositionStore positions;
+    private final TaxIdValidator taxIds;
 
-    public TdsService(RecordStores stores, ConfigApi config, TdsPositionStore positions) {
+    public TdsService(RecordStores stores, ConfigApi config, TdsPositionStore positions, TaxIdValidator taxIds) {
         this.stores = stores;
         this.config = config;
         this.positions = positions;
+        this.taxIds = taxIds;
     }
 
     RecordStore store() { return stores.of("fi"); }
@@ -129,6 +132,7 @@ public class TdsService implements TdsApi {
         String where = "TDS code " + codeId;
         if (!"ACTIVE".equals(code.status())) return new Resolved(code, partyRow, taxYear, where + " is inactive.", null);
         if (!companyOk(code, company)) return new Resolved(code, partyRow, taxYear, where + " is not valid for company code " + company + ".", null);
+        if (Boolean.TRUE.equals(code.data().get("doNotUse"))) return new Resolved(code, partyRow, taxYear, where + " is marked do-not-use (A-723): it is not used in the pilot and is refused until the CA's written decision clears the mark.", null);
         if (!inForce(code, "effectiveFrom", "effectiveTo", r.date())) return new Resolved(code, partyRow, taxYear, where + " is not in force on " + r.date() + ".", null);
         if (Data.str(code.data(), "signOffName") == null || Data.str(code.data(), "signOffDate") == null)
             return new Resolved(code, partyRow, taxYear, where + " has not been signed off (sign-off name and date are blank): a rate table must be signed by a chartered accountant before it is used (approval Q-CA-09).", null);
@@ -220,17 +224,23 @@ public class TdsService implements TdsApi {
         boolean excludeTax = FiTds.BASE_EX_GST.equals(baseRule) && config.bool(FiTds.CFG_BASE_EXCLUDES_TAX, company);
         long unit = roundUnit(company);
 
-        // Payable side only: the payee's PAN status decides the rate. Not recorded -> refuse; not furnished -> the configured higher rate, and if that is unset -> refuse (never the normal rate; approval A-720).
+        // Payable side only (A-720, A-725): the PAN test is a VALIDATED PAN on the vendor master (format and holder letter, platform TaxIdValidator), not the panAvailable flag alone. A PAN that fails the check counts as absent.
+        // Reading of A-725 item 5 against A-720: "no PAN status recorded at all" (neither a PAN nor the panAvailable flag on the party row) is REFUSED; "not furnished / invalid / flag only" is the higher rate and an exception for Finance.
+        boolean noPan = false;
         if (FiTds.PAYABLE.equals(r.direction())) {
-            Object pan = res.partyRow() == null ? null : res.partyRow().data().get("panAvailable");
-            if (!(pan instanceof Boolean furnished))
-                return refusal(res, code, "Whether party " + r.party() + " has furnished a PAN is not recorded (field panAvailable of its TDS code assignment): the rate cannot be decided, nothing is withheld.");
-            if (!furnished) {
+            Map<String, Object> pd = res.partyRow() == null ? Map.of() : res.partyRow().data();
+            String pan = Data.str(pd, "pan");
+            boolean flagRecorded = pd.get("panAvailable") instanceof Boolean;
+            if (pan == null && !flagRecorded)
+                return refusal(res, code, "No PAN status is recorded for party " + r.party() + " (neither a PAN nor the field panAvailable on its TDS code assignment): the rate cannot be decided, nothing is withheld.");
+            String problem = pan == null ? "no PAN on the vendor master" : taxIds.panProblem(pan);
+            if (problem != null) {
                 Optional<Object> higher = config.value(FiTds.CFG_HIGHER_RATE_NO_PAN_BP, company);
                 if (higher.isEmpty() || !(higher.get() instanceof Number n) || n.longValue() < 0)
-                    return refusal(res, code, "Party " + r.party() + " has not furnished a PAN and the setting " + FiTds.CFG_HIGHER_RATE_NO_PAN_BP + " is not set: the normal rate is NOT used in its place (approval A-720). Set the rate or obtain the PAN.");
+                    return refusal(res, code, "Party " + r.party() + " has no valid PAN and the setting " + FiTds.CFG_HIGHER_RATE_NO_PAN_BP + " is not set: the normal rate is NOT used in its place (approval A-720). Set the rate or obtain the PAN.");
                 rateBp = ((Number) higher.get()).longValue();
-                warnings.add("PAN not furnished: the rate of " + rateBp + " basis points (setting " + FiTds.CFG_HIGHER_RATE_NO_PAN_BP + ") applies instead of the rate of code " + code.number() + ".");
+                noPan = true;
+                warnings.add("No valid PAN (" + problem + "): the higher rate of " + rateBp + " basis points (setting " + FiTds.CFG_HIGHER_RATE_NO_PAN_BP + ") applies instead of the rate of code " + code.number() + "; the payment is not blocked.");
             }
         }
 
@@ -286,8 +296,8 @@ public class TdsService implements TdsApi {
         String certNo = cert == null ? null : Data.str(cert.data(), "certificateNumber");
         if (deductedTotal == 0)
             return new TdsComputation(false, false, cert != null ? "Certificate " + certNo + " is valid and covers this payment at a rate of " + certRate + " basis points: nothing is deducted." : "The computed deduction is zero.",
-                    code.number(), Data.str(code.data(), "itAct2025Ref"), res.taxYear(), total, (int) rateBp, 0, crossed, certNo, covered, warnings, out);
-        return new TdsComputation(true, false, "", code.number(), Data.str(code.data(), "itAct2025Ref"), res.taxYear(), total, (int) rateBp, deductedTotal, crossed, certNo, covered, warnings, out);
+                    code.number(), Data.str(code.data(), "itAct2025Ref"), res.taxYear(), total, (int) rateBp, 0, crossed, certNo, covered, warnings, out, noPan);
+        return new TdsComputation(true, false, "", code.number(), Data.str(code.data(), "itAct2025Ref"), res.taxYear(), total, (int) rateBp, deductedTotal, crossed, certNo, covered, warnings, out, noPan);
     }
 
     private TdsComputation refusal(Resolved res, Doc code, String why) {

@@ -1,0 +1,87 @@
+/* TILE STANDARD: the only stylesheet that may define tile or card styling (enforced by src/styles/__tests__/tiles.lint.test.js).
+   Components: components/Tile.jsx (TileGrid, Tile, StatTile, ModuleTile, ChartCard). Spec: docs/UI_GUIDE.md, 'Tile standard'. Tokens only; logical properties only (RTL safe). */
+
+/* grid: one gap, columns = auto-fill with a minimum width; TileGrid.jsx balances the column count so the last row is never a lone tile.
+   Rows are aligned with subgrid: every tile in a grid row shares its slot rows (title, value, subtitle ...), so slots line up across tiles. */
+.tile-grid { display: grid; gap: var(--tile-gap); align-items: stretch; min-width: 0; margin-block-end: var(--tile-gap);
+  grid-template-columns: repeat(var(--tile-cols, auto-fill), minmax(var(--tile-min), 1fr)); }
+.tile-grid[data-kind="stat"] { --tile-min: var(--tile-min-stat); --tile-rows: 3; }
+.tile-grid[data-kind="module"] { --tile-min: var(--tile-min-module); --tile-rows: 3; }
+.tile-grid[data-kind="chart"] { --tile-min: var(--tile-min-chart); --tile-rows: 2; }
+.tile-grid[data-kind="mini"] { --tile-min: var(--tile-min-mini); --tile-rows: 1; }
+.tile-grid > .tile { margin: 0; grid-row: span var(--tile-rows, 1); }
+@supports (grid-template-rows: subgrid) {
+  .tile-grid > .tile { display: grid; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .tile-grid[data-kind="mini"] > .tile { display: flex; grid-template-rows: none; }
+}
+
+/* the tile */
+.tile { display: flex; flex-direction: column; min-width: 0; position: relative; background: var(--surface); color: var(--text); text-decoration: none;
+  border: var(--tile-border-w) solid var(--tile-border); border-radius: var(--tile-radius); box-shadow: var(--tile-shadow); padding: var(--tile-pad); margin-block-end: var(--tile-gap); }
+.tile.tile-dense { padding: var(--tile-pad-dense); }
+a.tile, .tile-link { cursor: pointer; transition: box-shadow var(--dur), border-color var(--dur); }
+a.tile:hover, .tile-link:hover { box-shadow: var(--tile-shadow-hover); border-color: var(--border-strong); text-decoration: none; }
+a.tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--tile-radius); }
+.tile[data-tone]::before { content: ""; position: absolute; inset-inline-start: 0; inset-block: var(--s-3); inline-size: var(--tile-stripe); border-start-end-radius: var(--tile-stripe); border-end-end-radius: var(--tile-stripe); background: var(--tile-tone, var(--brand)); }
+.tile[data-tone="success"] { --tile-tone: var(--success); } .tile[data-tone="warning"] { --tile-tone: var(--warning); } .tile[data-tone="error"] { --tile-tone: var(--error); } .tile[data-tone="info"] { --tile-tone: var(--info); } .tile[data-tone="brand"] { --tile-tone: var(--brand); }
+.tile[data-fill="success"] { background: var(--success-bg); } .tile[data-fill="warning"] { background: var(--warning-bg); } .tile[data-fill="error"] { background: var(--error-bg); } .tile[data-fill="muted"] { background: var(--surface-3); }
+
+/* slots. Titles: one size, weight and clamp for every kind. */
+.tile-title { margin: 0; min-width: 0; font-size: var(--tile-title-fs); font-weight: var(--fw-semibold); line-height: var(--tile-title-lh); color: var(--text); letter-spacing: 0; text-transform: none;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--tile-title-lines); line-clamp: var(--tile-title-lines); overflow: hidden; overflow-wrap: anywhere; }
+.tile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); min-block-size: var(--tile-head-h); min-width: 0; }
+.tile-head > .tile-title { flex: 1 1 auto; align-self: flex-start; }
+.tile-action { flex: none; font-size: var(--fs-sm); white-space: nowrap; display: inline-flex; align-items: center; gap: var(--s-1); align-self: flex-start; }
+.tile-body { grid-row: 2; min-width: 0; padding-block-start: var(--s-3); }
+.tile > .tile-body:first-child { padding-block-start: 0; }
+.tile-body > .tbl { display: block; max-inline-size: 100%; overflow-x: auto; }
+.tile-chart > .tile-body { min-block-size: var(--tile-body-min); }
+.tile-sub { font-size: var(--tile-sub-fs); line-height: var(--tile-sub-lh); min-block-size: calc(var(--tile-sub-fs) * var(--tile-sub-lh)); padding-block-start: var(--s-1); color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); min-width: 0; }
+.tile-hint { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tile-delta { display: inline-flex; align-items: center; gap: 2px; font-weight: var(--fw-semibold); line-height: 1; padding: 2px 6px; border-radius: var(--r-pill); }
+.tile-delta.fav { color: var(--success); background: var(--success-bg); } .tile-delta.unfav { color: var(--error); background: var(--error-bg); } .tile-delta.flat { color: var(--text-2); background: var(--surface-3); }
+
+/* stat tile: title / value / subtitle */
+.tile-stat > .tile-title { grid-row: 1; }
+.tile-value-row { grid-row: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--tile-value-h); padding-block-start: var(--s-1); min-width: 0; }
+.tile-value { min-width: 0; font-size: var(--tile-value-fs); font-weight: var(--fw-semibold); line-height: var(--tile-value-h); letter-spacing: -.01em; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-unit { font-size: var(--fs-sm); line-height: 1; color: var(--text-muted); font-weight: var(--fw-regular); letter-spacing: 0; }
+.tile-spark { inline-size: 40%; max-inline-size: 110px; block-size: var(--tile-value-h); flex: none; }
+.tile-stat > .tile-sub { grid-row: 3; }
+.tile-state { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--fs-sm); line-height: 1.2; font-weight: var(--fw-medium); }
+.tile-state > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tile-state.warn { color: var(--warning); } .tile-state.err { color: var(--error); }
+
+/* module tile: head (icon + title + badge) / description / footer KPI */
+.tile-icon { inline-size: var(--tile-icon); block-size: var(--tile-icon); flex: none; border-radius: var(--r-md); background: var(--brand-soft); color: var(--brand-soft-text); display: grid; place-items: center; }
+.tile-icon[data-neutral] { background: var(--surface-3); color: var(--text-2); }
+.tile-module > .tile-head { grid-row: 1; align-items: flex-start; justify-content: flex-start; min-block-size: var(--tile-icon); }
+.tile-module > .tile-head > .tile-title { min-block-size: var(--tile-icon); display: flex; align-items: center; }
+.tile-module > .tile-head > .tile-title > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--tile-title-lines); line-clamp: var(--tile-title-lines); overflow: hidden; }
+.tile-head .badge { flex: none; margin: 0; align-self: center; }
+.tile-desc { grid-row: 2; margin: 0; padding-block-start: var(--s-2); font-size: var(--fs-sm); line-height: 1.5; color: var(--text-muted); min-block-size: calc(2 * 1.5 * var(--fs-sm) + var(--s-2)); min-width: 0;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; box-sizing: border-box; }
+.tile-foot { grid-row: 3; margin-block-start: var(--s-2); padding-block-start: var(--s-2); min-block-size: calc(var(--tile-micro-h) + var(--tile-sub-fs) * var(--tile-sub-lh) + var(--s-2)); min-width: 0; display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-2); }
+.tile-foot[data-filled] { border-block-start: 1px dashed var(--border); }
+.tile-micro-value { font-size: var(--tile-micro-fs); font-weight: var(--fw-semibold); line-height: var(--tile-micro-h); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.tile-micro-label { font-size: var(--tile-sub-fs); line-height: var(--tile-sub-lh); color: var(--text-muted); }
+.tile-foot .tile-spark { block-size: var(--tile-micro-h); }
+
+/* chart / content card (the former .card): head row + body */
+.tile-card > .tile-head { grid-row: 1; }
+
+/* mini tile (fiscal period and similar repeated small blocks) */
+.tile-mini { gap: var(--s-2); align-items: flex-start; }
+.tile-mini .mono { font-weight: var(--fw-semibold); }
+
+/* fallback without subgrid: reserve the slots so rows still line up */
+@supports not (grid-template-rows: subgrid) {
+  .tile-grid > .tile { display: flex; }
+  .tile-stat > .tile-title { min-block-size: calc(var(--tile-title-lh) * var(--tile-title-fs) * 2); }
+}
+
+@media (max-width: 600px) { .tile-grid[data-kind="stat"] { --tile-min-stat: 9.5rem; } }
+
+/* sign-in and recovery panels (Tile as form) */
+.tile.login { width: min(420px, 100%); display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-6); box-shadow: var(--e3); }
+@media (max-width: 600px) { .tile.login { padding: var(--s-4); } }

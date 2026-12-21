@@ -1,4 +1,4 @@
-// Browser end-to-end of the wave 3 warehouse rows (WM-002 to WM-005): barcode scanning on the phone screens with the offline queue, cycle count, RFID stub, waves, slotting, cross-docking, live visibility and replenishment (demo data). Run against the dev harness (restart it first):
+// Browser end-to-end of the wave 3 warehouse rows (WM-002 to WM-005): barcode scanning on the phone screens with the offline queue, cycle count, RFID stub, waves, slotting, cross-docking, live visibility and replenishment (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node wm.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

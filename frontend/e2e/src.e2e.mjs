@@ -1,5 +1,5 @@
 // Browser end-to-end of Sourcing depth and the supplier portal: questionnaire RFP with two suppliers (one knocked out), evaluation and follow-up, e-auction with live ranks,
-// a portal login that sees only its own rows (orders, acknowledgement, invoice), contract clauses and onboarding checklist, analytics. Demo data. Run against the dev harness (restart it first):
+// a portal login that sees only its own rows (orders, acknowledgement, invoice), contract clauses and onboarding checklist, analytics. Demo data. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 PLAYWRIGHT_MODULE=/opt/npm-tools/node_modules/playwright PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node src.e2e.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -25,13 +25,28 @@ page.setDefaultTimeout(8000);
 async function step(name, fn) { try { await fn(); ok(name); } catch (e) { bad(name, e); await page.screenshot({ path: `${SHOTS}/FAIL-src-${name.replace(/[^a-z0-9]+/gi, '_').slice(0, 40)}.png`, fullPage: true }).catch(() => {}); } }
 const expect = (c, m) => { if (!c) throw new Error(m ?? 'assertion failed'); };
 
-async function login(u, p) {
+const NEW_PW = 'Supplier-Own-Pw-654321';
+const current = {};   // A-820: a provisioned portal account must replace its handed-over password at first sign-in; afterwards the new one is used
+async function signIn(u, p) {
   await page.goto(BASE + '/#/login');
   if (await page.getByRole('button', { name: 'Sign out' }).count()) { await page.getByRole('button', { name: 'Sign out' }).click(); }
   await page.getByLabel('Username').fill(u);
   await page.getByLabel('Password').fill(p);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByTestId('whoami').waitFor();
+}
+async function login(u, p) {
+  await signIn(u, current[u] ?? p);
+  const must = page.getByTestId('must-change');
+  const first = await Promise.race([page.getByTestId('whoami').waitFor().then(() => 'in'), must.waitFor().then(() => 'must')]);
+  if (first === 'must') {
+    await page.getByLabel('Current password').fill(current[u] ?? p);
+    await page.getByLabel('New password').fill(NEW_PW);
+    await page.getByRole('button', { name: 'Change password' }).click();
+    current[u] = NEW_PW;
+    await page.getByLabel('Username').waitFor();
+    await signIn(u, NEW_PW);
+    await page.getByTestId('whoami').waitFor();
+  }
 }
 const logout = async () => { await page.getByRole('button', { name: 'Sign out' }).click(); await page.getByLabel('Username').waitFor(); };
 const go = (path) => page.goto(BASE + '/#' + path);
@@ -87,8 +102,9 @@ await logout();
 
 async function respond(user, answers, price, lead) {
   await login(user, SUP_PW);
-  const tiles = await text(page.locator('.tiles'));
-  expect(tiles.includes('Supplier portal') && !tiles.includes('Sourcing') && !tiles.includes('Finance'), 'the supplier sees only its portal: ' + tiles);
+  // A-741: the supplier-portal tile is hidden from the home page (NAV_HIDDEN); the supplier still reaches the portal by its address and sees no other module
+  const tiles = (await page.locator('.tiles').count()) ? await text(page.locator('.tiles')) : '';
+  expect(!tiles.includes('Sourcing') && !tiles.includes('Finance'), 'the supplier sees no other module: ' + tiles);
   await go('/supplier-portal/events');
   await page.getByRole('link', { name: RFP }).click();
   await page.getByRole('heading', { name: new RegExp(RFP) }).waitFor();

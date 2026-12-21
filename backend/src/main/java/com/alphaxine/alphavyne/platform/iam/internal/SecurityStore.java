@@ -35,6 +35,11 @@ public interface SecurityStore {
 
     void addPasswordHistory(String userId, String hash, Instant at);
 
+    /** A-820: true while the user must replace the password before anything else works (set by an administrator reset or the creation of a handed-over login). */
+    boolean passwordMustChange(String userId);
+
+    void setPasswordMustChange(String userId, boolean value);
+
     /** When the current password was set (the newest history entry); empty for accounts that predate the history table. */
     Optional<Instant> lastPasswordChange(String userId);
 }

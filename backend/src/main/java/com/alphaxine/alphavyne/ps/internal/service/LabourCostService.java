@@ -64,7 +64,7 @@ public class LabourCostService {
         return (i < 0 ? activity : activity.substring(0, i)).trim();
     }
 
-    private static String wbsOf(String activity) {
+    public static String wbsOf(String activity) {
         int i = activity.indexOf('/');
         return i < 0 || i == activity.length() - 1 ? null : activity.substring(i + 1).trim();
     }
@@ -129,11 +129,18 @@ public class LabourCostService {
                 default -> otherH += l.hoursMilli();
             }
         }
+        // A-761: hours charged to the project without a WBS element while the project has more than one leaf cannot be allocated: WARN (never block) so the delivery head sees them before the margin report
+        long leafCount = Data.lines(prj.data()).stream().filter(w -> Data.bool(w, "leaf")).count(), unallocatedH = 0;
+        Set<String> unallocatedSheets = new java.util.TreeSet<>();
+        if (leafCount > 1) for (Line l : lines) if (wbsOf(l.activity()) == null) { unallocatedH += l.hoursMilli(); unallocatedSheets.add(l.timesheet()); }
+        List<Object> warnings = new ArrayList<>();
+        if (unallocatedH > 0) warnings.add("Unallocated hours: " + unallocatedH / 1000.0 + " hour(s) on timesheet(s) " + String.join(", ", unallocatedSheets) + " name project " + project + " without a WBS element, and the project has " + leafCount
+                + " leaf elements. Ask the employees to write the activity as " + project + "/<WBS element> (for example " + project + "/1.2). The hours are not booked to any element until then.");
         List<Object> rows = new ArrayList<>();
         for (Line l : lines) rows.add(Data.mapOf("key", l.key(), "timesheet", l.timesheet(), "employee", l.employee(), "grade", l.grade() == null ? "" : l.grade(), "date", l.date().toString(), "activity", l.activity(), "wbs", l.wbs() == null ? "" : l.wbs(),
                 "hoursMilli", l.hoursMilli(), "status", l.status(), "rate", l.rate() == null ? "" : l.rate(), "costPerHour", l.costPerHour() == null ? 0L : l.costPerHour(), "currency", l.currency(), "cost", l.cost(), "billValue", l.billValue()));
         return Data.mapOf("project", project, "currency", prj.currency(), "from", from == null ? "" : from.toString(), "to", to == null ? "" : to.toString(), "enabled", config.bool(PsModuleConfig.Keys.LABOUR_COST_ENABLED, null),
-                "lines", rows, "totalHoursMilli", totalH, "unratedHoursMilli", unratedH, "otherUnbookableHoursMilli", otherH, "bookableCost", bookableCost, "bookedCost", bookedCost, "bookableBillValue", bookableBill,
+                "lines", rows, "totalHoursMilli", totalH, "unallocatedHoursMilli", unallocatedH, "warnings", warnings, "unratedHoursMilli", unratedH, "otherUnbookableHoursMilli", otherH, "bookableCost", bookableCost, "bookedCost", bookedCost, "bookableBillValue", bookableBill,
                 "note", "Hours of approved timesheets whose activity is the project number (optionally followed by /WBS element), at the cost rate of the employee's grade on the work date. Unrated hours are listed, never costed at zero. Booking goes to Controlling only; nothing is posted to the general ledger (approval A-760).");
     }
 

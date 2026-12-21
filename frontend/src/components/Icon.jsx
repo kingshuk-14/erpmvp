@@ -36,6 +36,7 @@ const P = {
   logout: 'M10 4.5H5.5v15H10M15 8l4 4-4 4M19 12H9',
   filter: 'M4 5h16l-6.2 7.5V19l-3.6-1.8v-4.7z',
   columns: 'M4 5h16v14H4zM9.3 5v14M14.7 5v14',
+  bookmark: 'M7 4h10v16l-5-3.8L7 20z',
   'sort-up': 'M12 19V6M6.5 11.5 12 6l5.5 5.5', 'sort-down': 'M12 5v13M6.5 12.5 12 18l5.5-5.5',
   sort: 'M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5',
   download: 'M12 4v11M7 11l5 5 5-5M5 19.5h14',

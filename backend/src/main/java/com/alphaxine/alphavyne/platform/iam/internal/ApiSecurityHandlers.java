@@ -30,6 +30,10 @@ public final class ApiSecurityHandlers implements AuthenticationEntryPoint, Acce
         response.setStatus(status);
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
-        response.getWriter().write(Json.write(Map.of("errors", List.of(message))));
+        String id = com.alphaxine.alphavyne.platform.common.http.CorrelationId.current();
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("errors", List.of(message));
+        if (id != null) body.put("requestId", id);
+        response.getWriter().write(Json.write(body));
     }
 }

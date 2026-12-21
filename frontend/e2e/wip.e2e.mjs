@@ -1,4 +1,4 @@
-// Browser end-to-end of WP-07 (unbilled revenue and WIP): approved hours at bill rates plus a project cost, one partially billed project, the reconciliation, the banner, the CSV journal template, and nothing posted or booked (demo data). Run against the dev harness (restart it first):
+// Browser end-to-end of WP-07 (unbilled revenue and WIP): approved hours at bill rates plus a project cost, one partially billed project, the reconciliation, the banner, the CSV journal template, and nothing posted or booked (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node wip.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';

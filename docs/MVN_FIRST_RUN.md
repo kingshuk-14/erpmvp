@@ -1,6 +1,6 @@
 # First real run: `mvn verify`, Spring Boot start, docker compose
 
-Status: nothing in this repository has ever been compiled by Maven, started by Spring Boot, migrated by Flyway or run by Docker (A-11). Maven Central, Docker Hub and the Helm/Kubernetes toolchain were unreachable in the build environment. Waves 1 to 6 verified the code with the offline harness (`backend/dev-harness`), real PostgreSQL scripts and static lint. This page is the runbook for the first real run and a triage table of the failures that are still plausible.
+Status: nothing in this repository has ever been compiled by Maven, started by Spring Boot, migrated by Flyway or run by Docker (A-11). Maven Central, Docker Hub and the Helm/Kubernetes toolchain were unreachable in the build environment. Waves 1 to 6 verified the code with the stand-in harness (`backend/standin`), real PostgreSQL scripts and static lint. This page is the runbook for the first real run and a triage table of the failures that are still plausible.
 
 ## 0. Prerequisites
 
@@ -29,7 +29,7 @@ Stop at the first red step; do not skip ahead. Send back what is listed in secti
 - All 36 migrations apply in `DatabaseMigrations.MODULES` order to a fresh PostgreSQL 16 (`backend/db-tests/flyway-all.sh`; emulation of Flyway, not Flyway: checksums, `flyway_schema_history` and the Flyway 10 parser are not exercised).
 - Every SQL statement the stores executed (258 distinct) prepares with the parameter types pgjdbc would bind (`backend/db-tests/jdbc-typed.sh`).
 - Bean names, constructors, proxyability, duplicate mappings, `@PathVariable`/`@RequestParam` binding, `@Value` keys against `application.yml`, Jackson shapes of every controller return and request type (`SpringContractTest`, `JacksonContractTest`).
-- No path from a controller, AI tool or runner reaches `PostingApi.post/reverse` (propagation MANDATORY) without a transaction (`dev-harness/tx-mandatory-check.sh`, 0 of 667 entry points).
+- No path from a controller, AI tool or runner reaches `PostingApi.post/reverse` (propagation MANDATORY) without a transaction (`standin/tx-mandatory-check.sh`, 0 of 667 entry points).
 - Helm chart renders under 8 value sets with a Go template renderer, structure and environment names checked; nginx config passes `nginx -t` and a behaviour test; compose files pass `docker compose config`; Terraform HCL parses and references resolve.
 
 ## 3. Triage table: likely failures and fixes
@@ -47,7 +47,7 @@ Stop at the first red step; do not skip ahead. Send back what is listed in secti
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `cannot find symbol` on a Spring class or method | The hand-written stubs in `dev-harness/stubs` are a subset and may differ from the real signature | Fix the call site to the real API; also correct the stub so the harness stays honest. Report the symbol. |
+| `cannot find symbol` on a Spring class or method | The hand-written stubs in `standin/stubs` are a subset and may differ from the real signature | Fix the call site to the real API; also correct the stub so the harness stays honest. Report the symbol. |
 | `incompatible types` with `ResponseEntity`, `ProblemDetail`, `HttpStatusCode` | Stub vs Spring 6.1 return types (`ResponseEntity.getStatusCode()` returns `HttpStatusCode`) | Use `.value()`. |
 | `reference to assertThat/assertEquals is ambiguous` | JUnit overloads (stub carries the 5.10 set) | Add a cast or an explicit type argument. |
 | `-parameters` / `Name for argument of type ... not specified` at run time | Only if the compiler plugin is overridden | The Boot parent sets `-parameters`; do not override `maven-compiler-plugin` `<parameters>`. |
@@ -131,7 +131,22 @@ The harness runs 120 classes (653 tests) with its own runner, including classes 
 5. `mvn -v`, `docker version`, the OS and CPU count.
 6. If everything is green: the final `Tests run:` summary of `mvn verify`, the readiness JSON, and the time to start.
 
+## 7. Gap waves A1 and A2: unproven under real Maven and Spring (2026-12-09)
+The nine branches merged on 2026-12-09 (ledger dimensions, payables, GST, revenue and billing, finance and controlling, commercial, people and platform, tile standard) add 81 operations (543 to 624), new Spring beans, 21 Flyway files that were compiled and run only through the stand-in harness (1189 tests, 212 classes) and the psql bridge on PostgreSQL 16. Nothing of them has been through Maven, Spring wiring, Jackson, springdoc, Flyway or pgjdbc, so expect the same kinds of findings as in section 3 (table B and C) but more of them, concentrated in: the constructor injection of the services in `ps` (hooks with a second `@Autowired` constructor), `fi.internal.service.Gst*`, `sd.internal.service.ServiceBillingService`, `hcm.internal.service.LabourHoursService`; the Jackson shape of the new report DTOs; the OpenAPI schema names (`ps_internal_web_PsA1Controller_*`, `ps_internal_web_PsUtilisationController_*`); and Flyway version order (fi V19-V29 with V23, V24, V27 unused, ps V3-V7, sd V2-V3). The first full `mvn verify` should be run on this tree and every failure reported verbatim, as in section 6; do not treat a green harness run as evidence for these waves.
+
 ## WP-12 first-boot checks (cannot be proven by the stand-in harness)
 1. Start with `SPRING_PROFILES_ACTIVE` unset and no JWT_SECRET: the context must abort with a DeploymentGuard message. Repeat for a short secret, equal keys, `APP_REPLICAS=2` with local auth, `MIGRATIONS_MODE=on-start`.
 2. With `MIGRATIONS_MODE=skip` and the migration user as DB_USER: abort from DbRoleGuard before Flyway; with the runtime user: starts.
 3. Run `ops/edge-check.sh` against the stack: management port exposure under real Spring Security.
+
+## A-11: the gate and its sequence (wave 9)
+Order: (1) `mvn verify`; (2) `docker compose -f docker-compose.onprem.yml up --build`; (3) Flyway migrates an empty database to head; (4) the P2P and O2C smoke runs on that stack; (5) only then write `docs/BUILD.md` from what actually worked.
+
+Rules: report every failure verbatim (no paraphrase); no feature branch is merged while the build is red.
+
+Owner: the engineering lead, accountable to the Chairman. Date: 19-Dec-2026. If it is still red on 19-Dec, the pilot date moves, not the gate.
+
+## Platform wave 1 (integrated 2026-12-11): what a first Maven run adds to check
+- New Flyway files: iam V5 and V6, ops V2, masterdata V3, privacy V1 and calendar V1 (two new schemas, registered in `DatabaseMigrations.MODULES`: now 30 modules, 102 files; `flyway-all.sh` is an emulation). Check the `flyway_schema_history` of `privacy` and `calendar` exist after boot, and that the runtime user can read them (roles.sql).
+- New beans use constructor injection (`@Autowired(required=false)` setters are not wired by the stand-in harness, so a missing collaborator would show only under real Spring). Watch the start-up log for `SharedCalendarService` (named so because pp already has a `CalendarService` bean) and for the privacy `RetentionService`.
+- OpenAPI grew by 44 operations (754 to 798; none removed); compare springdoc's output with `docs/openapi/openapi.json` and expect the same kind of ordering and naming differences as in the sections above.

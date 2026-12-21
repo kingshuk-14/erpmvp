@@ -50,7 +50,7 @@ public class ForecastService {
         Map<String, long[]> rows = new TreeMap<>();   // owner|currency|month -> quota, won, commit, bestCase, pipeline, omitted
         for (Doc o : engine.list("crm", CrmDocTypes.OPPORTUNITY, RecordStore.Query.of(CrmDocTypes.OPPORTUNITY).limit(5000), by)) {
             String cur = Data.str(o.data(), "currency") == null ? "?" : Data.str(o.data(), "currency");
-            String m, owner = o.createdBy() == null ? "?" : o.createdBy();
+            String m, owner = Data.str(o.data(), "owner") != null ? Data.str(o.data(), "owner") : o.createdBy() == null ? "?" : o.createdBy();   // B1 (CRM-023): the owner field, which a reassignment changes, wins over the creator
             int slot;
             if ("WON".equals(o.status())) { m = month(Data.str(o.data(), "closedAt")); slot = 1; }
             else if ("OPEN".equals(o.status())) {
@@ -80,6 +80,6 @@ public class ForecastService {
         List<Object> tot = new ArrayList<>();
         totals.forEach((cur, t) -> tot.add(Data.mapOf("currency", cur, "quota", t[0], "won", t[1], "commit", t[2], "bestCase", t[3], "pipeline", t[4],
                 "attainmentBp", t[0] > 0 ? t[1] * 10_000 / t[0] : null, "projectedBp", t[0] > 0 ? (t[1] + t[2]) * 10_000 / t[0] : null)));
-        return Data.mapOf("from", from, "to", to, "rows", out, "totals", tot, "note", "Owner = the user who created the opportunity. Won counts in the month it was won, open value in its expected close month. Currencies are never added together.");
+        return Data.mapOf("from", from, "to", to, "rows", out, "totals", tot, "note", "Owner = the owner of the opportunity (the creator until it is reassigned). Won counts in the month it was won, open value in its expected close month. Currencies are never added together.");
     }
 }

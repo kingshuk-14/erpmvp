@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.alphaxine.alphavyne.fi.FiEnv;
 import com.alphaxine.alphavyne.fi.api.FiDocTypes;
 import com.alphaxine.alphavyne.fi.internal.service.ReportPackService;
+import com.alphaxine.alphavyne.fi.internal.service.ReportService;
 import com.alphaxine.alphavyne.platform.common.PlatformException;
 import com.alphaxine.alphavyne.platform.records.internal.ReferenceService;
 import java.time.LocalDate;
@@ -42,5 +43,18 @@ class ReportPackTest {
     @Test void anUnknownStatementIsRefusedWhenTheReportRuns() {
         pack("P-X", Map.of("name", "Bad", "country", "IN", "framework", "IND_AS", "statements", "NOTES", "comparative", "NO"));
         assertThrows(PlatformException.Invalid.class, () -> packs.run("1000", "P-X", LocalDate.parse("2026-04-01"), LocalDate.parse("2027-03-31")));
+    }
+
+    @Test void aCompanyWithoutAConfiguredPackGetsTheBuiltInManagementPackAndEveryRunCarriesTheCaReviewLabel() {
+        var list = packs.packs("1000");
+        assertEquals(2, list.size()); assertTrue(list.stream().allMatch(ReportPackService.PackInfo::builtIn));
+        ReportPackService.PackRun r = packs.run("1000", ReportPackService.BUILTIN_IND_AS, LocalDate.parse("2026-04-01"), LocalDate.parse("2027-03-31"));
+        assertNotNull(r.incomeStatement()); assertNotNull(r.balanceSheet()); assertNotNull(r.cashFlow());
+        assertTrue(r.labels().stream().anyMatch(l -> l.contains("A-304")) && r.labels().stream().anyMatch(l -> l.contains("chartered accountant has not reviewed")), String.valueOf(r.labels()));
+        assertEquals(ReportService.CASH_FLOW_REVIEW_STATUS, ((ReportService.CashFlow) r.cashFlow()).reviewStatus());
+        assertTrue(packs.csv(r).contains("LABEL,\"Management pack"), "the export carries the labels");
+        pack("P-IN", Map.of("name", "Local pack", "country", "IN", "framework", "IND_AS", "statements", "CASH_FLOW", "comparative", "NO"));
+        assertEquals(1, packs.packs("1000").size(), "once a pack is configured the built-in ones are not offered");
+        assertThrows(PlatformException.Conflict.class, () -> packs.run("1000", ReportPackService.BUILTIN_IND_AS, LocalDate.parse("2026-04-01"), LocalDate.parse("2027-03-31")));
     }
 }

@@ -1,0 +1,81 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R ] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 2184 >>
+stream
+BT /F2 15 Tf 40 787 Td (Alphaxine Demo Pvt Ltd) Tj ET
+BT /F1 9 Tf 40 772 Td (Unit 3A, Imagine Tech Park) Tj ET
+BT /F1 9 Tf 40 760.3 Td (Kolkata 700091) Tj ET
+BT /F1 9 Tf 40 748.6 Td (GSTIN: 19AAPFU0939F1ZV) Tj ET
+0.6 w 40 739.9 m 555 739.9 l S
+BT /F2 13 Tf 262.09 718.9 Td (Tax Invoice) Tj ET
+BT /F1 9 Tf 40 700.9 Td (Bill to) Tj ET
+BT /F1 9 Tf 40 689.2 Td (CUSTOMER Co IN) Tj ET
+BT /F1 9 Tf 297.5 700.9 Td (Invoice no: BL-0000001) Tj ET
+BT /F1 9 Tf 297.5 689.2 Td (Invoice date: 2026-11-20) Tj ET
+BT /F1 9 Tf 297.5 677.5 Td (Sales order: SO-0000001) Tj ET
+BT /F1 9 Tf 297.5 665.8 Td (Place of supply: 19) Tj ET
+BT /F1 9 Tf 297.5 654.1 Td (Currency: INR) Tj ET
+0.9 g 40 624.35 515 17.05 re f 0 g
+BT /F2 8.5 Tf 43 629.9 Td (#) Tj ET
+BT /F2 8.5 Tf 65 629.9 Td (Description) Tj ET
+BT /F2 8.5 Tf 215 629.9 Td (HSN/SAC) Tj ET
+BT /F2 8.5 Tf 288.83 629.9 Td (Qty) Tj ET
+BT /F2 8.5 Tf 342.58 629.9 Td (Rate) Tj ET
+BT /F2 8.5 Tf 373.25 629.9 Td (Taxable value) Tj ET
+BT /F2 8.5 Tf 467.39 629.9 Td (CGST) Tj ET
+BT /F2 8.5 Tf 528.85 629.9 Td (SGST) Tj ET
+0.6 w 40 624.35 m 555 624.35 l S
+BT /F1 8.5 Tf 43 612.85 Td (1) Tj ET
+BT /F1 8.5 Tf 65 612.85 Td (MAT00000001 Widget \(test\)) Tj ET
+BT /F1 8.5 Tf 215 612.85 Td (998313) Tj ET
+BT /F1 8.5 Tf 279.85 612.85 Td (10 EA) Tj ET
+BT /F1 8.5 Tf 335.01 612.85 Td (100.00) Tj ET
+BT /F1 8.5 Tf 395.92 612.85 Td (1,000.00) Tj ET
+BT /F1 8.5 Tf 469.73 612.85 Td (90.00) Tj ET
+BT /F1 8.5 Tf 530.73 612.85 Td (90.00) Tj ET
+0.3 w 40 607.3 m 555 607.3 l S
+BT /F1 9.5 Tf 325 589.8 Td (Taxable value) Tj ET
+BT /F1 9.5 Tf 518.03 589.8 Td (1,000.00) Tj ET
+BT /F1 9.5 Tf 325 574.8 Td (CGST) Tj ET
+BT /F1 9.5 Tf 531.23 574.8 Td (90.00) Tj ET
+BT /F1 9.5 Tf 325 559.8 Td (SGST) Tj ET
+BT /F1 9.5 Tf 531.23 559.8 Td (90.00) Tj ET
+BT /F2 9.5 Tf 325 544.8 Td (Invoice total \(INR\)) Tj ET
+BT /F2 9.5 Tf 518.03 544.8 Td (1,180.00) Tj ET
+BT /F2 9 Tf 40 524.3 Td (Amount in words: Rupees One Thousand One Hundred Eighty Only) Tj ET
+0.5 w 355 471.6 m 555 471.6 l S
+BT /F1 9 Tf 472.97 459.6 Td (Authorised signatory) Tj ET
+BT /F1 8 Tf 40 36 Td (GSTIN checked for format only; not verified against the GST portal. Demo footer) Tj ET
+BT /F1 8 Tf 514.08 36 Td (Page 1 of 1) Tj ET
+
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000116 00000 n 
+0000000213 00000 n 
+0000000315 00000 n 
+0000000451 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2687
+%%EOF

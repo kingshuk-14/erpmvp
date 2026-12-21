@@ -74,8 +74,22 @@ public class SubledgerService {
         return ledger.findEntry(company, entryNumber).map(e -> e.reference());
     }
 
+    /** The realised exchange difference of one invoice cleared (WP-06): its local value as booked, what was settled at the receipt rate, and the signed result (positive = gain). */
+    public record Realised(String entryNumber, long clearedTxn, long bookedLocal, long settledLocal, long gainLoss) {}
+
+    /** A clearing and, when it was cleared per invoice, the realised difference of each invoice. */
+    public record ClearResult(Clearing clearing, List<Realised> realised) {}
+
     @Transactional
-    public Clearing clear(String company, List<Long> ids, String note, String user) {
+    public Clearing clear(String company, List<Long> ids, String note, String user) { return clear(company, ids, note, user, false).clearing(); }
+
+    /**
+     * Clears the items. With {@code perInvoice} (foreign-currency sales, WP-06, switch sd.fx.enabled) the realised exchange difference of a customer clearing is worked out and
+     * posted for each invoice cleared (the receipt's local value is shared over the invoices in proportion to the amount cleared in the transaction currency), so a gain on one
+     * invoice and a loss on another are not netted away; the total is the same as without it.
+     */
+    @Transactional
+    public ClearResult clear(String company, List<Long> ids, String note, String user, boolean perInvoice) {
         Company co = ledgerService.requireCompany(company);
         if (ids == null || ids.size() < 2) throw new LedgerException("Select at least two open items to clear.");
         Set<Long> distinct = new LinkedHashSet<>(ids);
@@ -113,13 +127,16 @@ public class SubledgerService {
                     .divide(java.math.BigDecimal.valueOf(carrier.residualTxn()), 0, java.math.RoundingMode.HALF_UP).longValueExact() : netTxn;
         }
         long fxDiff = netLocal - carrierLocal;   // realised exchange difference in local currency (0 for local-currency items)
-        if (fxDiff != 0 && locked.stream().map(OpenItem::accountCode).distinct().count() > 1)
+        List<Realised> realised = perInvoice && foreign && "AR".equals(first.subledger()) ? realisedPerInvoice(locked, carrier, carrierLocal, netTxn) : List.of();
+        boolean anyDiff = fxDiff != 0 || realised.stream().anyMatch(r -> r.gainLoss() != 0);
+        if (anyDiff && locked.stream().map(OpenItem::accountCode).distinct().count() > 1)
             throw new LedgerException("These items sit on different reconciliation accounts and carry an exchange-rate difference; clear them per account.");
 
         long cid = items.insertClearing(new Clearing(0, company, first.subledger(), first.partnerId(), "MANUAL", note == null ? "" : note.trim(), now(),
                 user == null ? "system" : user));
         String fxEntry = null;
-        if (fxDiff != 0) fxEntry = postRealisedDifference(co, first, fxDiff, cid, user);
+        if (!realised.isEmpty() && anyDiff) fxEntry = postRealisedPerInvoice(co, first, realised, cid, user);
+        else if (fxDiff != 0) fxEntry = postRealisedDifference(co, first, fxDiff, cid, user);
         for (OpenItem i : locked) {
             if (i == carrier) items.updateItem(i.id(), netTxn, carrierLocal, "OPEN", null);
             else items.updateItem(i.id(), 0, 0, "CLEARED", cid);
@@ -135,8 +152,55 @@ public class SubledgerService {
         }
         ledgerService.audit(user, "CLEARING", company + " " + first.subledger() + " partner " + first.partnerId() + ": items " + sorted
                 + (carrier == null ? " cleared in full" : ", residual " + netTxn + " stays open on item " + carrier.id())
-                + (fxEntry == null ? "" : ", realised exchange difference " + fxDiff + " " + co.localCurrency() + " posted as " + fxEntry));
-        return new Clearing(cid, company, first.subledger(), first.partnerId(), "MANUAL", note == null ? "" : note.trim(), now(), user);
+                + (fxEntry == null ? "" : ", realised exchange difference " + fxDiff + " " + co.localCurrency() + " posted as " + fxEntry
+                + (realised.isEmpty() ? "" : " (per invoice: " + realised.stream().map(r -> r.entryNumber() + " " + r.gainLoss()).toList() + ")")));
+        return new ClearResult(new Clearing(cid, company, first.subledger(), first.partnerId(), "MANUAL", note == null ? "" : note.trim(), now(), user), realised);
+    }
+
+    /**
+     * Realised difference of each invoice in a customer clearing. Every item is cleared in full except the carrier, which is cleared by its residual minus what stays open.
+     * The cleared receipts and credit memos carry one local value; it is shared over the invoices by cleared transaction amount (half up, the last invoice takes the rest).
+     */
+    private static List<Realised> realisedPerInvoice(List<OpenItem> locked, OpenItem carrier, long carrierLocal, long netTxn) {
+        long recLocal = 0;
+        List<long[]> inv = new ArrayList<>();   // {index, clearedTxn, clearedLocal}
+        long invTxn = 0;
+        for (int k = 0; k < locked.size(); k++) {
+            OpenItem i = locked.get(k);
+            long txn = i == carrier ? i.residualTxn() - netTxn : i.residualTxn(), loc = i == carrier ? i.residualLocal() - carrierLocal : i.residualLocal();
+            if (i.residualTxn() > 0) { inv.add(new long[] {k, txn, loc}); invTxn += txn; } else recLocal += -loc;
+        }
+        List<Realised> out = new ArrayList<>();
+        long allocated = 0;
+        for (int n = 0; n < inv.size(); n++) {
+            long[] v = inv.get(n);
+            long share = n == inv.size() - 1 ? recLocal - allocated
+                    : invTxn == 0 ? 0 : java.math.BigDecimal.valueOf(recLocal).multiply(java.math.BigDecimal.valueOf(v[1])).divide(java.math.BigDecimal.valueOf(invTxn), 0, java.math.RoundingMode.HALF_UP).longValueExact();
+            allocated += share;
+            out.add(new Realised(locked.get((int) v[0]).entryNumber(), v[1], v[2], share, share - v[2]));   // collected more than booked = gain
+        }
+        return out;
+    }
+
+    /** One balanced FI entry with a pair of lines per invoice that carries a difference: the reconciliation account against the realised gain or loss account. */
+    private String postRealisedPerInvoice(Company co, OpenItem first, List<Realised> realised, long clearingId, String user) {
+        Map<String, Account> accounts = new LinkedHashMap<>();
+        ledger.accounts().forEach(a -> accounts.put(a.code(), a));
+        Set<String> assigned = ledger.assignedAccounts(co.code());
+        List<Draft.DraftLine> lines = new ArrayList<>();
+        for (Realised r : realised) {
+            if (r.gainLoss() == 0) continue;
+            boolean gain = r.gainLoss() > 0;
+            long amount = Math.abs(r.gainLoss());
+            String pl = determination.resolve("FX_REALISED", gain ? "FX_REALISED_GAIN" : "FX_REALISED_LOSS", co.code(), Map.of(), accounts, assigned).account().code();
+            String memo = "Realised FX difference on invoice " + r.entryNumber() + ", clearing " + clearingId;
+            // AR: a gain leaves a credit balance on the reconciliation account to be cleared (debit it), a loss the opposite
+            if (gain) { lines.add(new Draft.DraftLine(first.accountCode(), amount, null, memo).withPartner(first.partnerId())); lines.add(new Draft.DraftLine(pl, null, amount, memo)); }
+            else { lines.add(new Draft.DraftLine(pl, amount, null, memo)); lines.add(new Draft.DraftLine(first.accountCode(), null, amount, memo).withPartner(first.partnerId())); }
+        }
+        return ledgerService.postFromModule(new Draft(co.code(), java.time.LocalDate.now(clock), EntryType.ADJUSTING, EntryScope.ALL,
+                "Realised exchange difference per invoice on clearing " + clearingId + " (" + first.currency() + ")", "FXREAL-" + clearingId, lines, null),
+                user == null ? "system" : user).number();
     }
 
     /** What an item looked like before a clearing: used to take the clearing back exactly. */

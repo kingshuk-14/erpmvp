@@ -183,4 +183,18 @@ export const W = {
           : <li><StatusChip tone="warning">Not checked</StatusChip><span>Hash chain needs the integrity permission (fi.integrity.read)</span></li>}
       </ul>) },
 };
+W.psLedgerRecon = { id: 'psLedgerRecon', kind: 'card', title: 'Project cost: Project System against the ledger', span: 3, perm: 'ps.reconciliation.read', to: '/dashboards/drill', toLabel: 'Drill down', load: (ctx) => dash.reconPortfolio(ctx.company),
+  isEmpty: (d) => !(d.projects ?? []).length, emptyText: 'No projects to reconcile.',
+  render: (d, ctx) => (
+    <>
+      <p className="small muted">{d.banner} {d.projectsToReview ? `${d.projectsToReview} project(s) need review.` : 'Every project agrees with the ledger.'}</p>
+      <DataTable label="Project to ledger reconciliation" paginated={d.projects.length > 8} pageSize={8} chooser={false} rows={d.projects} rowKey={(r) => r.project} to={(r) => `/dashboards/drill/${encodeURIComponent(r.project)}`}
+        columns={[
+          { key: 'project', header: 'Project', mono: true }, { key: 'name', header: 'Name' },
+          { key: 'psTotal', header: 'Project System', align: 'right', render: (r) => short(r.psTotal, { currency: r.currency ?? ctx.currency }) },
+          { key: 'ledgerTotal', header: 'Ledger', align: 'right', render: (r) => short(r.ledgerTotal, { currency: r.currency ?? ctx.currency }) },
+          { key: 'variance', header: 'Variance', align: 'right', render: (r) => short(r.variance, { currency: r.currency ?? ctx.currency }) },
+          { key: 'reconciled', header: 'Status', render: (r) => <StatusChip tone={r.reconciled ? 'success' : 'warning'}>{r.reconciled ? 'Agrees' : `${r.itemsToReview} to review`}</StatusChip> },
+        ]} />
+    </>) };
 export { lastMonths };

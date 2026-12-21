@@ -44,7 +44,7 @@ export function AiPanel({ onClose }) {
 
   return (
     <aside className="ai-panel" aria-label="AI assistant">
-      <header className="card-head"><h2>AI assistant</h2><button className="btn ghost" onClick={onClose} aria-label="Close assistant">Close</button></header>
+      <header className="ai-head"><h2>AI assistant</h2><button className="btn ghost" onClick={onClose} aria-label="Close assistant">Close</button></header>
       <div className="ai-log" aria-live="polite">
         {msgs.map((m, i) => (
           <div key={i} className={`ai-msg ${m.role}`}>

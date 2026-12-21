@@ -18,7 +18,10 @@ import org.junit.jupiter.api.Test;
 class Wp16HonestyTest {
     @Test void parkedModulesComeFromOneConfigurationListAndDisappearWhenTheFlagIsRemoved() {
         ParkedModules all = new ParkedModules(ParkedModules.DEFAULTS, ParkedModules.HIDDEN_DEFAULTS);
-        for (String id : List.of("ewm", "tm", "pp", "qm", "pm", "plm", "wm")) assertTrue(all.isParked(id), id + " is parked by default");
+        for (String id : List.of("ewm", "tm", "pm", "plm", "wm")) assertTrue(all.isParked(id), id + " is parked by default");
+        assertFalse(all.isParked("pp"), "PP was un-parked on 2026-12-08 (wave 9b); MODULE_PARKED can park it again");
+        assertFalse(all.isParked("qm"), "QM was un-parked on 2026-12-08 (wave 9b)");
+        assertTrue(new ParkedModules(ParkedModules.DEFAULTS + ",pp", "").isParked("pp"), "adding pp to the list parks it again (presentation only)");
         assertFalse(all.isParked("fi")); assertFalse(all.isParked("mm")); assertFalse(all.isParked("hcm")); assertFalse(all.isParked(null));
         assertTrue(all.message().startsWith("Not part of your pilot"), all.message());
         assertTrue(all.message().contains("schema retained, no support"));
@@ -31,8 +34,10 @@ class Wp16HonestyTest {
 
     @Test void deadNavigationIsHiddenByConfigurationAndComesBackWhenTheEntryIsRemoved() {
         ParkedModules p = new ParkedModules(ParkedModules.DEFAULTS, ParkedModules.HIDDEN_DEFAULTS);
-        assertTrue(!p.isHidden("src-portal") && p.isHidden("/hcm/careersite") && p.isHidden("/HCM/outbound"));
+        assertTrue(p.isHidden("src-portal") && p.isHidden("/src-portal") && p.isHidden("/hcm/careersite") && p.isHidden("/HCM/outbound"));
         assertFalse(p.isHidden("/hcm/employee")); assertFalse(p.isHidden("fi"));
+        assertEquals("/src-portal,/hcm/careersite,/hcm/outbound", ParkedModules.HIDDEN_DEFAULTS, "A-741");
+        assertTrue(new ParkedModules("", "src-portal").isHidden("/src-portal"), "the old spelling without a slash still hides the tile");
         assertFalse(new ParkedModules(ParkedModules.DEFAULTS, "/hcm/outbound").isHidden("/hcm/careersite"));
     }
 

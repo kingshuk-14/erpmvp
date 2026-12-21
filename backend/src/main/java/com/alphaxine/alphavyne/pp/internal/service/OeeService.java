@@ -29,6 +29,27 @@ public class OeeService {
 
     private static long bp(double num, double den) { return den <= 0 ? 10_000 : Math.round(num * 10_000 / den); }
 
+    /** OEE per work centre in consecutive buckets of {@code bucketDays} calendar days (at most 53), for a trend over time. Each bucket is the ordinary dashboard of its own period. */
+    public Map<String, Object> trend(String plant, LocalDate from, LocalDate to, int bucketDays) {
+        if (to.isBefore(from)) throw new com.alphaxine.alphavyne.platform.common.PlatformException.Invalid("The period ends before it starts.");
+        int step = Math.max(1, Math.min(bucketDays, 366));
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) / step >= 53) throw new com.alphaxine.alphavyne.platform.common.PlatformException.Invalid("Too many periods: at most 53 buckets; use longer buckets.");
+        List<Object> buckets = new ArrayList<>();
+        for (LocalDate s = from; !s.isAfter(to); s = s.plusDays(step)) {
+            LocalDate e = s.plusDays(step - 1L).isAfter(to) ? to : s.plusDays(step - 1L);
+            Map<String, Object> dash = dashboard(plant, s, e);
+            List<Object> wcs = new ArrayList<>();
+            long sum = 0; int n = 0;
+            for (Object o : (List<?>) dash.get("workCentres")) {
+                @SuppressWarnings("unchecked") Map<String, Object> w = (Map<String, Object>) o;
+                wcs.add(Data.mapOf("workCentre", w.get("workCentre"), "oeeBp", w.get("oeeBp"), "availabilityBp", w.get("availabilityBp"), "performanceBp", w.get("performanceBp"), "qualityBp", w.get("qualityBp"), "utilisationBp", w.get("utilisationBp"), "confirmedMilli", w.get("confirmedMilli")));
+                if (Data.lng(w, "capacityMilli") > 0) { sum += Data.lng(w, "oeeBp"); n++; }
+            }
+            buckets.add(Data.mapOf("from", s.toString(), "to", e.toString(), "workCentres", wcs, "plantOeeBp", n == 0 ? null : Math.round((double) sum / n)));
+        }
+        return Data.mapOf("plant", plant, "bucketDays", step, "buckets", buckets);
+    }
+
     public Map<String, Object> dashboard(String plant, LocalDate from, LocalDate to) {
         if (to.isBefore(from)) throw new com.alphaxine.alphavyne.platform.common.PlatformException.Invalid("The period ends before it starts.");
         PlantCalendar cal = scheduling.calendar(plant);

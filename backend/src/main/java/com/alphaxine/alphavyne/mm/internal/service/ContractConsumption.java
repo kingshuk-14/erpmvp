@@ -44,6 +44,24 @@ public class ContractConsumption {
         return out;
     }
 
+    /** Net value (minor units) of the lines of the orders (not cancelled) that name the contract, leaving out {@code exceptPo}. */
+    public long orderedValue(String contract, String exceptPo) {
+        long sum = 0;
+        for (Doc po : store().list(RecordStore.Query.of(MmDocTypes.PO).limit(200_000))) {
+            if ("CANCELLED".equals(po.status()) || po.number().equals(exceptPo)) continue;
+            for (Map<String, Object> l : Data.lines(po.data())) if (contract.equals(Data.str(l, "contract"))) sum += Data.lng(l, "netAmount");
+        }
+        return sum;
+    }
+
+    /** A message when this order would push the contract over its value cap (SRC-037 / MM-037); null when there is no cap or it holds. */
+    public String valueOverrun(String contract, long mine, String exceptPo) {
+        long cap = contracts.valueCap(contract);
+        if (cap <= 0) return null;
+        long used = orderedValue(contract, exceptPo);
+        return used + mine > cap ? "Contract " + contract + ": this order (" + mine + ") on top of " + used + " already ordered would exceed its value cap " + cap + " (minor units)." : null;
+    }
+
     /** Draft delivery schedules of the contract (not yet released to an order), per material, leaving out {@code exceptSchedule}. */
     public Map<String, Long> scheduled(String contract, String exceptSchedule) {
         Map<String, Long> out = new LinkedHashMap<>();

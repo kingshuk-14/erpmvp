@@ -1,5 +1,5 @@
 // Browser end-to-end check of the app shell and Admin Console. Run against any running backend that serves frontend/dist
-// (the dev harness does: see backend/dev-harness/README.txt). Usage: BASE=http://127.0.0.1:18080 node shell.e2e.mjs
+// (the stand-in harness does: see backend/standin/README.txt). Usage: BASE=http://127.0.0.1:18080 node shell.e2e.mjs
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
@@ -48,7 +48,7 @@ await step('admin signs in and the launcher offers Finance and Admin Console', a
 });
 await step('Finance module opens and shows the trial balance (token sent on every call)', async () => {
   await page.getByRole('link', { name: /Finance \(FI\)/ }).click();
-  await page.getByRole('link', { name: 'Trial balance' }).click();
+  await page.getByRole('link', { name: 'Trial balance', exact: true }).click();
   await page.getByRole('heading', { name: /Trial balance/i }).waitFor();
   await page.screenshot({ path: `${SHOTS}/02-finance-tb.png` });
 });

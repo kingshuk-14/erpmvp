@@ -62,11 +62,17 @@ public class SrcDocTypes implements DocTypeProvider {
                 .field(new Field("currency", "Currency", Type.CURRENCY, true)).field(new Field("docDate", "Issue date", Type.DATE, true)).field(new Field("deadline", "Response deadline", Type.DATE, true))
                 .field(Field.ref("category", "Category", false, CATEGORY)).field(Field.doc("questionnaire", "Questionnaire (active template; copied into the event when it is published)", false, QNAIRE))
                 .field(Field.doc("parentEvent", "Follow-up of event", false, RFQ)).field(new Field("description", "Description / terms", Type.TEXTAREA, false))
-                .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, true))
-                .line(new Field("targetDate", "Needed by", Type.DATE, false))
+                .field(bool("template", "Keep as a template (copy it to start new events)")).field(bool("sealed", "Sealed bids: bids stay hidden until they are opened by two people (needs src.b2.sealed_bids)"))
+                .field(bool("twoEnvelope", "Two envelopes: technical opening and scoring first, prices opened second"))
+                .line(new Field("material", "Material (blank for a service or free-text line)", Type.MATERIAL, false)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, true))
+                .line(new Field("targetDate", "Needed by", Type.DATE, false)).line(Field.enumOf("lineType", "Line type", false, "MATERIAL", "SERVICE", "FREE_TEXT")).line(t("description", "Description (service or free text)", false))
+                .line(new Field("targetPrice", "Target unit price", Type.MONEY, false)).line(t("lot", "Lot or group", false))
                 .transition(new Transition("invite", "Invite supplier", List.of("DRAFT"), "DRAFT", P_INVITE, false, List.of(new Field("vendor", "Vendor (business partner)", Type.PARTNER, true))))
                 .transition(new Transition("publish", "Publish", List.of("DRAFT"), "PUBLISHED", P_PUBLISH))
                 .transition(new Transition("close", "Close bidding", List.of("PUBLISHED"), "CLOSED", P_CLOSE))
+                .transition(tr("open_bids", "Record the opening of the bids (each opener once)", s("CLOSED"), "CLOSED", SrcB2.P_OPEN, Field.enumOf("envelope", "Envelope", true, "TECHNICAL", "COMMERCIAL")))
+                .transition(tr("request_bafo", "Ask for best and final offers (another round)", s("CLOSED"), "PUBLISHED", SrcB2.P_BAFO, date("newDeadline", "New response deadline", true), t("note", "Note to suppliers", false)))
+                .transition(tr("add_evaluator", "Add an evaluator (before publishing)", s("DRAFT"), "DRAFT", SrcB2.P_EVALUATORS, t("user", "User name", true), num("weightBp", "Weight in basis points (blank: equal)", false)))
                 .transition(new Transition("award", "Award", List.of("CLOSED"), "AWARDED", P_AWARD, true, List.of(new Field("bid", "Winning bid", Type.DOC, true, List.of(), BID),
                         new Field("contractValidTo", "Contract valid until", Type.DATE, true), new Field("justification", "Justification (needed if the winner is not ranked first or fewer bids than the category requires)", Type.TEXT, false))))
                 .transition(new Transition("complete", "Complete without award (RFI / RFP shortlist)", List.of("CLOSED"), "COMPLETED", P_CLOSE))
@@ -75,7 +81,8 @@ public class SrcDocTypes implements DocTypeProvider {
         DocType bid = DocType.of(MODULE, BID, "Bid").prefix("BD").statuses("DRAFT", "SUBMITTED", "REJECTED", "AWARDED", "WITHDRAWN").editable("DRAFT")
                 .field(Field.doc("rfq", "RFQ", true, RFQ)).field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("vendor", "Vendor", Type.PARTNER, true))
                 .field(new Field("docDate", "Bid date", Type.DATE, true)).field(new Field("currency", "Currency", Type.CURRENCY, true)).field(new Field("validUntil", "Bid valid until", Type.DATE, true))
-                .field(new Field("leadTimeDays", "Delivery lead time (days)", Type.NUMBER, true)).field(new Field("paymentTerms", "Payment terms offered", Type.TEXT, false))
+                .field(new Field("leadTimeDays", "Delivery lead time (days)", Type.NUMBER, true)).field(new Field("paymentTerms", "Payment terms offered", Type.TEXT, false)).field(money("freight", "Freight and handling (total, minor units)", false)).field(money("duty", "Duty and taxes not recoverable (total)", false))
+                .field(money("otherCost", "Other cost (total)", false)).field(num("paymentDays", "Days to pay (for the value of payment terms)", false))
                 .field(new Field("technicalScore", "Technical score (0-100, entered by the evaluator; replaced by the questionnaire result when the event has one)", Type.NUMBER, false))
                 .line(new Field("rfqLine", "RFQ line number", Type.NUMBER, true)).line(new Field("unitPrice", "Unit price", Type.MONEY, true))
                 .partner("vendor", "VENDOR")
@@ -86,9 +93,10 @@ public class SrcDocTypes implements DocTypeProvider {
         DocType contract = DocType.of(MODULE, CONTRACT, "Contract").prefix("CT").statuses("DRAFT", "ACTIVE", "EXPIRED", "CANCELLED").editable("DRAFT")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("vendor", "Vendor", Type.PARTNER, true)).field(new Field("currency", "Currency", Type.CURRENCY, true))
                 .field(new Field("docDate", "Contract date", Type.DATE, true)).field(new Field("validFrom", "Valid from", Type.DATE, true)).field(new Field("validTo", "Valid until", Type.DATE, true))
-                .field(Field.doc("rfq", "RFQ it came from", false, RFQ)).field(new Field("note", "Note", Type.TEXT, false)).field(t("paymentTerms", "Payment terms", false)).field(num("leadTimeDays", "Delivery lead time (days)", false))
+                .field(Field.doc("rfq", "RFQ it came from", false, RFQ)).field(Field.doc("parentContract", "Master agreement this one sits under", false, CONTRACT))
+                .field(Field.enumOf("agreementType", "Agreement type", false, "FRAMEWORK", "CALL_OFF", "SOW", "RATE_CARD", "VALUE")).field(money("valueCap", "Value cap (minor units; blank = none)", false)).field(new Field("note", "Note", Type.TEXT, false)).field(t("paymentTerms", "Payment terms", false)).field(num("leadTimeDays", "Delivery lead time (days)", false))
                 .field(Field.enumOf("kind", "Type (a scheduling agreement carries a delivery schedule that purchasing releases as orders)", false, "CONTRACT", "SCHEDULING_AGREEMENT")).field(Field.ref("category", "Category", false, CATEGORY)).field(bool("autoRenew", "Renew automatically when it ends")).field(num("renewalMonths", "Renewal term in months", false)).field(num("noticeDays", "Notice period in days", false))
-                .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("uom", "Unit", Type.UOM, true)).line(new Field("price", "Agreed unit price", Type.MONEY, true))
+                .line(new Field("material", "Material (blank for a service or rate-card line)", Type.MATERIAL, false)).line(t("description", "Description (service, role or grade)", false)).line(new Field("uom", "Unit", Type.UOM, true)).line(new Field("price", "Agreed unit price", Type.MONEY, true))
                 .line(new Field("maxQty", "Maximum quantity (blank = unlimited)", Type.QTY, false))
                 .partner("vendor", "VENDOR")
                 .transition(new Transition("apply_template", "Apply contract template (clauses and terms)", List.of("DRAFT"), "DRAFT", "src.contract.draft", false, List.of(Field.ref("template", "Template", true, R_CTEMPLATE))))
@@ -101,10 +109,18 @@ public class SrcDocTypes implements DocTypeProvider {
                 .transition(tr("cancel_schedule", "Cancel an open schedule line", s("ACTIVE"), "ACTIVE", "src.contract.schedule", num("lineNo", "Schedule line number", true)))
                 .transition(tr("renew", "Renew (extend the end date)", s("ACTIVE", "EXPIRED"), "ACTIVE", "src.contract.renew", date("newValidTo", "New end date", true), t("reason", "Reason", false)))
                 .transition(tr("expire", "Mark as expired", s("ACTIVE"), "EXPIRED", "src.contract.renew"))
+                .transition(tr("amend", "Amend (new end date or value cap, kept as a version)", s("ACTIVE"), "ACTIVE", SrcB2.P_AMEND, t("reason", "Reason", true), date("newValidTo", "New end date", false), money("newValueCap", "New value cap", false)))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT", "ACTIVE", "EXPIRED"), "CANCELLED", P_CANCEL_CONTRACT))
                 .build();
+        for (Field f : SrcW1.rfqLineFields()) rfq = rfq.withLine(f);
+        for (Field f : SrcW3.bidFields()) bid = bid.withField(f);
+        for (Field f : SrcW2.rfqFields()) rfq = rfq.withField(f);
         List<DocType> out = new ArrayList<>(List.of(reg, rfq, bid, contract));
         out.addAll(SrcMoreTypes.docTypes());
+        out.addAll(SrcB2.docTypes());
+        out.addAll(SrcW1.docTypes());
+        out.addAll(SrcW2.docTypes());
+        out.addAll(SrcW3.docTypes());
         return out;
     }
 
@@ -116,6 +132,7 @@ public class SrcDocTypes implements DocTypeProvider {
                         Field.enumOf("defaultRfxType", "Default event type", false, RFX_TYPES), t("defaultQuestionnaire", "Default questionnaire (number of an active template)", false),
                         bool("requireQualified", "Only qualified suppliers may be invited"), num("minBids", "Fewest submitted bids before an award needs a justification", false)), "category"));
         out.addAll(SrcMoreTypes.refKinds());
+        out.addAll(SrcB2.refKinds());
         return out;
     }
 

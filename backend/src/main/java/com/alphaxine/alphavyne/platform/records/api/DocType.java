@@ -48,6 +48,24 @@ public record DocType(String module, String kind, String label, String numberKey
 
     public String key() { return module + "." + kind; }
 
+    /** A copy with one more header field (a module adds optional fields to a type another file of the module defines). */
+    public DocType withField(Field f) {
+        List<Field> n = new ArrayList<>(fields); n.add(f);
+        return new DocType(module, kind, label, numberKey, prefix, List.copyOf(n), lineFields, initialStatus, statuses, editableStatuses, transitions, amountField, partnerField, partnerRole, companyField, plantField, dateField, currencyField, linesOptional);
+    }
+
+    /** A copy with one more line field. */
+    public DocType withLine(Field f) {
+        List<Field> n = new ArrayList<>(lineFields); n.add(f);
+        return new DocType(module, kind, label, numberKey, prefix, fields, List.copyOf(n), initialStatus, statuses, editableStatuses, transitions, amountField, partnerField, partnerRole, companyField, plantField, dateField, currencyField, linesOptional);
+    }
+
+    /** A copy with one more transition (a module adds an action to a type another file of the module defines). */
+    public DocType withTransition(Transition t) {
+        List<Transition> n = new ArrayList<>(transitions); n.add(t);
+        return new DocType(module, kind, label, numberKey, prefix, fields, lineFields, initialStatus, statuses, editableStatuses, List.copyOf(n), amountField, partnerField, partnerRole, companyField, plantField, dateField, currencyField, linesOptional);
+    }
+
     /** Permission codes: object is the lower-case kind. */
     public String readPermission() { return module + "." + obj() + ".read"; }
 

@@ -66,11 +66,14 @@ public class OutboxService implements EventPublisher {
             String topic = Data.str(cur.data(), "topic");
             Map<String, Object> payload = (Map<String, Object>) cur.data().getOrDefault("payload", Map.of());
             String error = null;
+            com.alphaxine.alphavyne.platform.events.api.EventContext.set(cur.number());
+            try {
             for (EventSubscriber s : subscribers) {
                 if (!s.accepts(topic)) continue;
                 try { s.handle(topic, cur.companyCode(), payload); }
                 catch (RuntimeException e) { error = s.name() + ": " + e.getMessage(); break; }
             }
+            } finally { com.alphaxine.alphavyne.platform.events.api.EventContext.set(null); }
             Map<String, Object> data = new LinkedHashMap<>(cur.data());
             long attempts = Data.lng(data, "attempts") + 1;
             data.put("attempts", attempts);

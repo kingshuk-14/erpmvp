@@ -1,5 +1,5 @@
 // Browser end-to-end of TDS payable (wave 8, WP-03): with a signed TEST code (arbitrary numbers, not statutory) a payment run withholds at the payment, the register and the challan show it, a challan above the open payable is refused,
-// a payee without PAN is refused (never paid at the normal rate), and the data extract is labelled. Run against the dev harness (restart it first):
+// a payee without a valid PAN is paid at the higher rate (A-720: 2000 basis points, net of it) and lands on the Finance exception list, and the data extract is labelled. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node tdspayable.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -76,43 +76,45 @@ const order = async (vendor) => {
   return p.number;
 };
 await login('admin', ADMIN_PW);
-await step('set-up: two vendors, a signed TEST code of 10 percent, the payable switch on; V1 has a PAN, V2 has none', async () => {
+await step('set-up: two vendors, a signed TEST code of 10 percent, the payable switch on; V1 has a valid PAN, V2 has none', async () => {
   V1 = must(await api('/api/masterdata/business-partners', 'POST', { kind: 'ORGANISATION', name: 'TDS vendor A (e2e demo)', country: 'IN', roles: ['VENDOR'] }), 'v1').number;
   V2 = must(await api('/api/masterdata/business-partners', 'POST', { kind: 'ORGANISATION', name: 'TDS vendor B (e2e demo)', country: 'IN', roles: ['VENDOR'] }), 'v2').number;
   MAT = must(await api('/api/masterdata/materials', 'POST', { description: 'Widget (e2e demo)', materialType: 'RAW', baseUom: 'EA' }), 'material').number;
   await mk('/api/mm/docs/MATPLANT', { material: MAT, companyCode: '1000', plant: '1010', currency: 'INR', valuationClass: 'FG' });
   PO1 = await order(V1); PO2 = await order(V2);
   await ref('fi', 'TDSCODE', 'E2E-PAY', { name: 'E2E payable test code (arbitrary, not statutory)', itAct2025Ref: 'E2E/PAY', rateBp: 1000, thresholdSingleMinor: 0, thresholdAggregateMinor: 0, thresholdBasis: 'ANY', baseRule: 'GROSS', effectiveFrom: '2026-01-01', signOffName: 'E2E reviewer', signOffDate: '2026-01-02' });
-  await ref('fi', 'TDSPARTY', 'E2E-PV1', { companyCode: '1000', party: V1, direction: 'PAYABLE', tdsCode: 'E2E-PAY', validFrom: '2026-01-01', panAvailable: true, pan: 'E2EPAN001A' });
+  await ref('fi', 'TDSPARTY', 'E2E-PV1', { companyCode: '1000', party: V1, direction: 'PAYABLE', tdsCode: 'E2E-PAY', validFrom: '2026-01-01', panAvailable: true, pan: 'AAAPA1234A' });
   await ref('fi', 'TDSPARTY', 'E2E-PV2', { companyCode: '1000', party: V2, direction: 'PAYABLE', tdsCode: 'E2E-PAY', validFrom: '2026-01-01', panAvailable: false });
+  await setting('a15.pan.holder_letters', ['P']);   // a valid PAN needs the holder letters configured (the check fails closed without them)
   await setting('fi.tds.payable_enabled', true);
 });
-await step('the payment run withholds at the payment: the vendor without PAN is left out with an exception, the other is paid net of 10 percent', async () => {
+await step('the payment run withholds at the payment: the vendor without a valid PAN is paid net of the higher rate of 20 percent and goes on the exception list, the other is paid net of 10 percent', async () => {
   await buy(V1, PO1, 'E2E-A-1', 10); await buy(V2, PO2, 'E2E-B-1', 10);
   const r = must(await api('/api/finance/docs/PAYRUN', 'POST', { header: { companyCode: '1000', dueUntil: later, postingDate: today }, lines: [] }), 'run');
   const p = await act2('finance', 'PAYRUN', r.number, 'propose');
-  expect(p.data.payments.length === 1 && p.data.payments[0].vendor === V1 && Number(p.data.payments[0].tds) === 1000 && Number(p.data.payments[0].bank) === 9000, 'proposal: ' + JSON.stringify(p.data.payments));
-  expect(p.data.skipped.some((s) => s.vendor === V2 && /TDS refused/.test(s.reason)), 'vendor B skipped with the TDS reason: ' + JSON.stringify(p.data.skipped));
+  const pa = p.data.payments.find((x) => x.vendor === V1), pb = p.data.payments.find((x) => x.vendor === V2);
+  expect(p.data.payments.length === 2 && pa && Number(pa.tds) === 1000 && Number(pa.bank) === 9000, 'proposal vendor A: ' + JSON.stringify(p.data.payments));
+  expect(pb && Number(pb.tds) === 2000 && Number(pb.bank) === 8000, 'vendor B at the higher rate 2000 bp, paid net: ' + JSON.stringify(p.data.payments));
   await act2('finance', 'PAYRUN', r.number, 'post');
   await approve(r.number);
   const done = must(await api(`/api/finance/docs/PAYRUN/${r.number}`), 'run');
   RUN = r.number;
-  expect(Number(done.data.paid[0].tdsMinor) === 1000, 'withheld 1000: ' + JSON.stringify(done.data.paid));
+  expect(Number(done.data.paid.find((x) => x.vendor === V1).tdsMinor) === 1000 && Number(done.data.paid.find((x) => x.vendor === V2).tdsMinor) === 2000, 'withheld 1000 and 2000: ' + JSON.stringify(done.data.paid));
   await go('/finance/tds');
   const reg = page.getByRole('table', { name: 'TDS payable register' });
   await reg.waitFor();
   const t = await text(reg);
   expect(t.includes(V1) && t.includes('E2E-PAY') && t.includes('10.00') && t.includes('Not deposited'), 'payable register row: ' + t);
   const exc = await text(page.getByRole('table', { name: 'TDS exceptions' }));
-  expect(exc.includes(V2) && exc.includes('REFUSED') && exc.includes('higher_rate_no_pan_bp'), 'exception for vendor B: ' + exc);
+  expect(exc.includes(V2) && exc.includes('NO_VALID_PAN') && exc.includes('higher_rate_no_pan_bp'), 'exception for vendor B: ' + exc);
 });
 await step('a challan above the open payable is refused; one equal to it deposits and the register shows the challan', async () => {
   const yr = (await api(`/api/finance/tds/status?company=1000`)).body.taxYear;
   const q = (await api(`/api/finance/tds/status?company=1000`)).body.quarter;
-  const h = { companyCode: '1000', tdsCode: 'E2E-PAY', taxYear: yr, quarter: q, challanNo: 'E2E-CH-1', bsrCode: '0000001', depositDate: today, currency: 'INR', amountMinor: 1001 };
+  const h = { companyCode: '1000', tdsCode: 'E2E-PAY', taxYear: yr, quarter: q, challanNo: 'E2E-CH-1', bsrCode: '0000001', depositDate: today, currency: 'INR', amountMinor: 3001 };
   const bad = await api('/api/finance/docs/TDSCHALLAN', 'POST', { header: h, lines: [] });
   expect(bad.status >= 400 && JSON.stringify(bad.body).includes('exceeds the open payable'), 'over-allocation refused: ' + bad.status + JSON.stringify(bad.body).slice(0, 200));
-  h.amountMinor = 1000;
+  h.amountMinor = 3000;
   const c = must(await api('/api/finance/docs/TDSCHALLAN', 'POST', { header: h, lines: [] }), 'challan');
   const dep = await act2('finance', 'TDSCHALLAN', c.number, 'deposit');
   expect(dep.status === 'DEPOSITED', 'deposited: ' + dep.status);
@@ -130,7 +132,7 @@ await step('the data extract is labelled and has one row per entry', async () =>
   const f = await dl;
   expect(/data-extract-for-your-filing-tool/.test(f.suggestedFilename()), f.suggestedFilename());
   const t = await text(page.getByLabel('TDS extract result'));
-  expect(t.includes('data extract for your filing tool') && t.includes('1 row(s)'), t);
+  expect(t.includes('data extract for your filing tool') && t.includes('2 row(s)'), t);
 });
 await step('no console errors', async () => { expect(consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | ')); });
 await browser.close();

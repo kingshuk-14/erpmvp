@@ -12,7 +12,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Hand-wired set of the PLM depth services and their document hooks, for tests and the offline harness (Spring wires the same classes as beans). */
+/** Hand-wired set of the PLM depth services and their document hooks, for tests and the stand-in harness (Spring wires the same classes as beans). */
 public final class PlmDepth {
     public final DocumentControlService documents;
     public final MbomService mbom;

@@ -70,11 +70,14 @@ public class FiDocTypes implements DocTypeProvider {
         DocType rec = DocType.of(MODULE, CUSTRECEIPT, "Customer receipt (cash application)").prefix("CR").statuses("DRAFT", "POSTED", "CANCELLED").editable("DRAFT")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("customer", "Customer", Type.PARTNER, true))
                 .field(new Field("postingDate", "Receipt date", Type.DATE, true)).field(new Field("currency", "Currency (the company currency)", Type.CURRENCY, true))
+                .field(new Field("rate", "Exchange rate of the receipt date (company-currency units per 1 unit of the receipt currency; RBI reference rate, type M). Blank = the rate in Master data > Exchange rates", Type.TEXT, false))
                 .field(new Field("amount", "Amount received (minor units)", Type.MONEY, true)).field(new Field("bankReference", "Bank reference / remittance text", Type.TEXT, false))
                 .amount("amount").partner("customer", "CUSTOMER").date("postingDate")
                 .transition(new Transition("post", "Post receipt", List.of("DRAFT"), "POSTED", CUSTRECEIPT_POST))
                 .transition(new Transition("apply", "Apply to invoices", List.of("POSTED"), "POSTED", CUSTRECEIPT_APPLY, false,
                         List.of(new Field("documents", "FI document numbers to clear (comma separated; blank = oldest invoices first)", Type.TEXT, false))))
+                .transition(new Transition("apply_difference", "Apply with a difference (small difference or bank charge; fi.ar.payment_differences)", List.of("POSTED"), "POSTED", CUSTRECEIPT_APPLY, false,
+                        List.of(new Field("documents", "FI document numbers to clear (comma separated)", Type.TEXT, true), Field.enumOf("reason", "Why the invoices were paid short", true, "SMALL_DIFFERENCE", "BANK_CHARGE"))))
                 .transition(new Transition("autoapply", "Apply automatically (policy permitting)", List.of("POSTED"), "POSTED", CUSTRECEIPT_APPLY))
                 .transition(new Transition("unapply", "Reverse the last TDS application", List.of("POSTED"), "POSTED", FiTds.P_UNAPPLY, false,
                         List.of(new Field("reason", "Reason (required)", Type.TEXT, true))))
@@ -93,8 +96,11 @@ public class FiDocTypes implements DocTypeProvider {
                 .date("statementDate")
                 .transition(new Transition("import", "Import lines", List.of("DRAFT"), "IMPORTED", BANKSTMT_IMPORT))
                 .transition(new Transition("automatch", "Match automatically", List.of("IMPORTED"), "IMPORTED", BANKSTMT_MATCH))
+                .transition(new Transition("post_rules", "Post open lines by bank posting rules (fi.bank.posting_rules_enabled)", List.of("IMPORTED"), "IMPORTED", FiW2.P_BANK_POST_RULES))
                 .transition(new Transition("match", "Match a line by hand", List.of("IMPORTED"), "IMPORTED", BANKSTMT_MATCH, false,
                         List.of(new Field("line", "Statement line number", Type.NUMBER, true), new Field("item", "Book item (e.g. CUSTRECEIPT:CR-000001 or PAYRUN:PY-000001/VENDOR)", Type.TEXT, true))))
+                .transition(new Transition("clear", "Clear a line against several book items (fi.bank.gl_item_matching)", List.of("IMPORTED"), "IMPORTED", BANKSTMT_MATCH, false,
+                        List.of(new Field("line", "Statement line number", Type.NUMBER, true), new Field("items", "Book items, separated by commas (their amounts must add up to the line)", Type.TEXT, true))))
                 .transition(new Transition("unmatch", "Undo a match or park", List.of("IMPORTED"), "IMPORTED", BANKSTMT_MATCH, false, List.of(new Field("line", "Statement line number", Type.NUMBER, true))))
                 .transition(new Transition("park", "Park a line with a reason", List.of("IMPORTED"), "IMPORTED", BANKSTMT_MATCH, false,
                         List.of(new Field("line", "Statement line number", Type.NUMBER, true), new Field("reason", "Why there is no book document yet", Type.TEXT, true))))
@@ -111,7 +117,7 @@ public class FiDocTypes implements DocTypeProvider {
         DocType jv = DocType.of(MODULE, PARKJV, "Parked journal (maker-checker)").prefix("PJ").statuses("DRAFT", "POSTED", "CANCELLED").editable("DRAFT")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("postingDate", "Posting date", Type.DATE, true))
                 .field(new Field("narration", "Narration (for a reversal: the reason)", Type.TEXT, true))
-                .field(new Field("linesText", "Lines, one per row: account,debit,credit,memo,partner (minor units; leave empty for a reversal)", Type.TEXTAREA, false))
+                .field(new Field("linesText", "Lines, one per row: account,debit,credit,memo,partner[,costCentre,profitCentre,segment,project,wbs] (minor units; the dimensions are optional and used only when fi.ledger.dimensions.enabled is on; leave empty for a reversal)", Type.TEXTAREA, false))
                 .field(new Field("reverseOf", "Reverse this entry number instead of posting lines (optional)", Type.TEXT, false)).date("postingDate")
                 .transition(new Transition("post", "Post (second person)", List.of("DRAFT"), "POSTED", PARKJV_POST, true))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT"), "CANCELLED", PARKJV_POST)).build();
@@ -128,6 +134,12 @@ public class FiDocTypes implements DocTypeProvider {
         all.addAll(FiExtTypes.docTypes());
         all.addAll(FiTaxTypes.docTypes());
         all.addAll(FiTdsTypes.docTypes());
+        all.addAll(FiA1Types.docTypes());
+        all.addAll(FiB1Types.docTypes());
+        all.addAll(FiB2Types.docTypes());
+        all.addAll(FiA2PayTypes.docTypes());
+        all.addAll(FiW2.docTypes());
+        all.addAll(FiW3.docTypes());   // gap wave 3
         return all;
     }
 
@@ -136,6 +148,15 @@ public class FiDocTypes implements DocTypeProvider {
         List<RefKind> all = new java.util.ArrayList<>(FiExtTypes.refKinds());
         all.addAll(FiTaxTypes.refKinds());
         all.addAll(FiTdsTypes.refKinds());
+        all.addAll(FiA1Types.refKinds());
+        all.addAll(FiA2PayTypes.refKinds());
+        all.addAll(FiLedgerDimTypes.refKinds());
+        all.addAll(FiGstTypes.refKinds());
+        all.addAll(FiB1Types.refKinds());
+        all.addAll(FiW1.refKinds());   // gap wave 1
+        all.addAll(FiW2.refKinds());   // gap wave 2
+        all.addAll(FiW3.refKinds());   // gap wave 3
+        all.addAll(FiB2Types.refKinds());
         all.addAll(coreRefKinds());
         return all;
     }
@@ -143,7 +164,7 @@ public class FiDocTypes implements DocTypeProvider {
     private List<RefKind> coreRefKinds() {
         return List.of(new RefKind(MODULE, CLOSE_TASK, "Period-end close tasks (the checklist of every close; leave the company empty for all companies)",
                         List.of(new Field("name", "Task", Type.TEXT, true), new Field("companyCode", "Company code (empty = all)", Type.TEXT, false), new Field("sequence", "Order", Type.NUMBER, false),
-                                Field.enumOf("kind", "Kind", true, "AUTO", "MANUAL"), Field.enumOf("check", "Automatic check", false, "TRIAL_BALANCE_BALANCED", "SUBLEDGER_RECONCILED", "NO_PARKED_JOURNALS", "FX_REVALUED", "DEPRECIATION_POSTED"),
+                                Field.enumOf("kind", "Kind", true, "AUTO", "MANUAL"), Field.enumOf("check", "Automatic check", false, "TRIAL_BALANCE_BALANCED", "SUBLEDGER_RECONCILED", "NO_PARKED_JOURNALS", "FX_REVALUED", "DEPRECIATION_POSTED", "CO_RUNS_COMPLETE"),
                                 new Field("owner", "Owner (user name; empty = anyone with the permission)", Type.TEXT, false)), "closetask"),
                 new RefKind(MODULE, REPORT_PACK, "Country report packs (structure only: which statements, framework and comparatives a country or company reports; no statutory content is shipped)",
                         List.of(new Field("name", "Name", Type.TEXT, true), new Field("country", "Country (ISO code)", Type.TEXT, true), Field.enumOf("framework", "Reporting framework", true, "IND_AS", "US_GAAP"),
@@ -151,8 +172,12 @@ public class FiDocTypes implements DocTypeProvider {
                                 Field.enumOf("comparative", "Show prior-year comparatives", true, "YES", "NO"), new Field("companyCodes", "Company codes, comma separated (empty = all)", Type.TEXT, false)), "reportpack"),
                 new RefKind(MODULE, ACCRUAL_TEMPLATE, "Accrual, deferral and recurring journal templates posted by the period-end close (accounts and amounts are yours; nothing statutory)",
                         List.of(new Field("name", "Name", Type.TEXT, true), new Field("companyCode", "Company code (empty = all)", Type.TEXT, false), Field.enumOf("kind", "Kind", true, "ACCRUAL", "DEFERRAL", "RECURRING"),
-                                new Field("debitAccount", "Debit account", Type.TEXT, true), new Field("creditAccount", "Credit account", Type.TEXT, true), new Field("amount", "Amount per period (minor units)", Type.MONEY, true),
-                                Field.enumOf("autoReverse", "Reverse on the first day of the next period", true, "YES", "NO"), new Field("narration", "Narration", Type.TEXT, false)), "accrualtemplate"),
+                                new Field("debitAccount", "Debit account", Type.TEXT, true), new Field("creditAccount", "Credit account", Type.TEXT, true), new Field("amount", "Amount per period (minor units; the fixed amount, needed for method FIXED)", Type.MONEY, false),
+                                Field.enumOf("autoReverse", "Reverse on the first day of the next period", true, "YES", "NO"), new Field("narration", "Narration", Type.TEXT, false),
+                                Field.enumOf("interval", "Interval of the runs (blank = MONTHLY; used with the first period)", false, "MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY"), new Field("firstPeriod", "First period (YYYY-MM; blank = every period)", Type.TEXT, false), new Field("lastPeriod", "Last period (YYYY-MM; blank = no end)", Type.TEXT, false),
+                                Field.enumOf("method", "Amount method (blank = FIXED): FIXED, PERCENT_OF_ACCOUNT (a percentage of the net movement of a base account in the period) or SPREAD (a total spread over the runs)", false, "FIXED", "PERCENT_OF_ACCOUNT", "SPREAD"),
+                                new Field("basisAccount", "Base account (PERCENT_OF_ACCOUNT)", Type.TEXT, false), new Field("percentBp", "Percentage in basis points of the base movement (PERCENT_OF_ACCOUNT; 250 = 2.5%)", Type.NUMBER, false),
+                                new Field("totalAmount", "Total to spread (SPREAD; minor units)", Type.MONEY, false), new Field("costObject", "Cost object the accrual belongs to (cost centre or project; written on the journal and used by the accrual report)", Type.TEXT, false)), "accrualtemplate"),
                 new RefKind(MODULE, VENDOR_BLOCK, "Vendor payment blocks (code = vendor number; an active block keeps the vendor out of payment runs)",
                         List.of(new Field("reason", "Reason for the block", Type.TEXT, true)), "vendorblock"),
                 new RefKind(MODULE, INVOICE_BLOCK, "Invoice payment blocks (code = accounting document number of the vendor invoice with / written as -, e.g. JV-26-27-000002; an active block keeps that invoice out of payment runs)",
@@ -166,11 +191,20 @@ public class FiDocTypes implements DocTypeProvider {
                 new RefKind(MODULE, DUNNING_LEVEL, "Dunning levels (days overdue, minimum balance, optional fee and notice text you supply)",
                         List.of(new Field("name", "Name", Type.TEXT, true), Field.ref("procedure", "Dunning procedure", true, DUNNING_PROCEDURE), new Field("level", "Level number (1 = first)", Type.NUMBER, true),
                                 new Field("daysOverdue", "Days overdue from which the level applies", Type.NUMBER, true), new Field("minBalance", "Minimum overdue balance (minor units)", Type.MONEY, false),
-                                new Field("fee", "Dunning fee recorded on the notice (minor units; not posted)", Type.MONEY, false), new Field("noticeText", "Notice text (your own wording)", Type.TEXTAREA, false)), "dunninglevel"),
+                                new Field("fee", "Dunning fee recorded on the notice (minor units; not posted)", Type.MONEY, false), new Field("noticeText", "Notice text (your own wording)", Type.TEXTAREA, false),
+                        new Field("interestBp", "Interest rate for this level, basis points a year, recorded on the notice when fi.dunning.compute_interest is on (you supply the rate; nothing ships; not posted)", Type.NUMBER, false),
+                        new Field("minDaysSincePrevious", "Days that must pass after the previous notice before this level is issued (used when fi.dunning.carry_level is on)", Type.NUMBER, false)), "dunninglevel"),
                 new RefKind(MODULE, ASSET_CLASS, "Asset classes (defaults for depreciation; account determination uses the class as material group)",
                 List.of(new Field("name", "Name", Type.TEXT, true), Field.enumOf("defaultMethod", "Default method", false, METHODS),
                         new Field("defaultLifeMonths", "Default useful life (months)", Type.NUMBER, false),
-                        new Field("defaultRateBp", "Default declining-balance rate (basis points per year)", Type.NUMBER, false)), "assetclass"));
+                        new Field("defaultRateBp", "Default declining-balance rate (basis points per year)", Type.NUMBER, false),
+                        new Field("residualBp", "Book 1 residual value as basis points of cost (500 = 5%); 0 for a leasehold improvement", Type.NUMBER, false),
+                        new Field("book2BlockRateBp", "Book 2 (Income-tax) block rate, basis points per year, written-down-value; book 2 never posts to the ledger", Type.NUMBER, false),
+                        Field.enumOf("lifeBasis", "Life basis", false, "FIXED", "SHORTER_OF_LEASE_AND_LIFE"),
+                        new Field("ownedOnly", "Only for owned property (building)", Type.BOOL, false),
+                        new Field("effectiveFrom", "Rates effective from", Type.DATE, false), new Field("effectiveTo", "Rates effective to (blank = open)", Type.DATE, false),
+                        new Field("signOffName", "Signed off by (name; blank until the CA signs)", Type.TEXT, false), new Field("signOffMembership", "Membership number of the signing accountant (blank until signed)", Type.TEXT, false),
+                        new Field("signOffDate", "Signed off on (blank until signed)", Type.DATE, false)), "assetclass"));
     }
 
     @Override

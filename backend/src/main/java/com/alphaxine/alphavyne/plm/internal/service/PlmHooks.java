@@ -76,11 +76,18 @@ public final class PlmHooks {
     @Component
     public static class DocumentHook implements DocHook {
         private final DocumentControlService s;
+        private PlmW4Service w4;
         public DocumentHook(DocumentControlService s) { this.s = s; }
+        @org.springframework.beans.factory.annotation.Autowired(required = false) public void setW4(PlmW4Service w4) { this.w4 = w4; }
         @Override public String module() { return "plm"; }
         @Override public String kind() { return PlmDocTypes.DOCUMENT; }
-        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d, creating); }
-        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.act(d, a, p, by); }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { Doc x = s.beforeSave(d, creating); return w4 == null ? x : w4.documentSave(x); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) {
+            Doc w = w4 == null ? null : w4.documentAct(d, a, p, by);
+            if (w != null) return w;
+            return s.act(d, a, p, by);
+        }
+        @Override public boolean visible(Doc d, Principal by) { return w4 == null || w4.documentVisible(d, by); }
     }
 
     @Component
@@ -148,5 +155,18 @@ public final class PlmHooks {
         @Override public String module() { return "plm"; }
         @Override public String kind() { return PlmDocTypes.BOMXTRACT; }
         @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return "confirm".equals(a) ? d.put("bom", Data.str(p, "bom")).put("confirmedBy", by.username()) : d; }
+    }
+
+    @Component
+    public static class DocLinkHook implements DocHook {
+        private PlmW4Service w4;
+        @org.springframework.beans.factory.annotation.Autowired(required = false) public void setW4(PlmW4Service w4) { this.w4 = w4; }
+        @Override public String module() { return "plm"; }
+        @Override public String kind() { return com.alphaxine.alphavyne.plm.api.PlmW4.DOCLINK; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) {
+            if (w4 == null) throw new com.alphaxine.alphavyne.platform.common.PlatformException.Invalid("Document links are switched off.");
+            return w4.linkSave(d, creating);
+        }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return "remove".equals(a) ? d.put("removedReason", Data.str(p, "reason")).put("removedBy", by.username()) : d; }
     }
 }

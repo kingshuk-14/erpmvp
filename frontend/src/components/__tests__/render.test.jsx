@@ -45,12 +45,12 @@ describe('status and states', () => {
 describe('KpiTile', () => {
   it('shows delta with text and links the drill-down', () => {
     const up = r(<KpiTile label="Revenue" value="₹1 L" delta="+5%" direction="up" to="/x" />);
-    expect(up).toContain('href="/x"'); expect(up).toContain('kpi-delta fav'); expect(up).toContain('Up: ');
-    expect(r(<KpiTile label="Cost" value="1" delta="+5%" direction="up" good="down" />)).toContain('kpi-delta unfav');
+    expect(up).toContain('href="/x"'); expect(up).toContain('tile-delta fav'); expect(up).toContain('Up: ');
+    expect(r(<KpiTile label="Cost" value="1" delta="+5%" direction="up" good="down" />)).toContain('tile-delta unfav');
   });
   it('loading, error and not-configured never show the number', () => {
     expect(r(<KpiTile label="A" loading />)).toContain('skeleton'); expect(r(<KpiTile label="A" value="9" error="Nope" />)).not.toContain('>9<');
-    const nc = r(<KpiTile label="A" value="9" notConfigured="Quota missing" />); expect(nc).toContain('kpi-nc'); expect(nc).toContain('Quota missing');
+    const nc = r(<KpiTile label="A" value="9" notConfigured="Quota missing" />); expect(nc).toContain('tile-state warn'); expect(nc).toContain('Quota missing');
   });
 });
 describe('navigation parts', () => {

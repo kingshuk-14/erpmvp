@@ -48,11 +48,26 @@ public class FiEnv {
     public final InMemoryDocumentLinkStore linkStore = new InMemoryDocumentLinkStore();
     public final DocumentLinkService links = new DocumentLinkService(linkStore, clock);
     public final FxConverter fx = new FxConverter(masterData, masterData);
-    public final LedgerService ledger = new LedgerService(store, subStore, fx, masterData, clock);
+    /** The ledger dimension policy the ledger and the posting engine consult: OFF (nothing, as before wave A2) until a test installs the real service. */
+    public static final class SwitchPolicy implements com.alphaxine.alphavyne.fi.internal.service.LedgerDimensionPolicy {
+        public volatile com.alphaxine.alphavyne.fi.internal.service.LedgerDimensionPolicy delegate = OFF;
+        @Override public boolean enabled(String c) { return delegate.enabled(c); }
+        @Override public com.alphaxine.alphavyne.fi.internal.domain.Draft prepare(com.alphaxine.alphavyne.fi.internal.domain.Company co, com.alphaxine.alphavyne.fi.internal.domain.Draft d, Map<String, com.alphaxine.alphavyne.fi.internal.domain.Account> a, List<String> errors) { return delegate.prepare(co, d, a, errors); }
+        @Override public Inheritance inheritance(String c, Map<String, com.alphaxine.alphavyne.fi.internal.domain.Account> a) { return delegate.inheritance(c, a); }
+    }
+    public final SwitchPolicy dimPolicy = new SwitchPolicy();
+    /** The posting controls the ledger consults (wave B1): OFF until a test installs the real service. */
+    public static final class SwitchControls implements com.alphaxine.alphavyne.fi.internal.service.PostingControlPolicy {
+        public volatile com.alphaxine.alphavyne.fi.internal.service.PostingControlPolicy delegate = OFF;
+        @Override public void checkDraft(com.alphaxine.alphavyne.fi.internal.domain.Company co, com.alphaxine.alphavyne.fi.internal.domain.Draft d, com.alphaxine.alphavyne.fi.internal.service.DraftValidator.Kind k, Map<String, com.alphaxine.alphavyne.fi.internal.domain.Account> a, String u, List<String> e) { delegate.checkDraft(co, d, k, a, u, e); }
+        @Override public void checkLines(com.alphaxine.alphavyne.fi.internal.domain.Company co, com.alphaxine.alphavyne.fi.internal.domain.Draft d, com.alphaxine.alphavyne.fi.internal.service.DraftValidator.Kind k, List<com.alphaxine.alphavyne.fi.internal.domain.JournalLine> l, Map<String, com.alphaxine.alphavyne.fi.internal.domain.Account> a, String u, List<String> e) { delegate.checkLines(co, d, k, l, a, u, e); }
+    }
+    public final SwitchControls controls = new SwitchControls();
+    public final LedgerService ledger = new LedgerService(store, subStore, fx, masterData, clock, com.alphaxine.alphavyne.fi.internal.service.GoLiveGate.OPEN, dimPolicy, controls);
     public final ReportService reports = new ReportService(store);
     public final CompanyService companies = new CompanyService(store, ledger, org, masterData);
     public final DeterminationService determination = new DeterminationService(detStore, store, audit, clock);
-    public final PostingService posting = new PostingService(detStore, determination, ledger, store, links, clock);
+    public final PostingService posting = new PostingService(detStore, determination, ledger, store, links, clock, dimPolicy);
     public final SubledgerService subledger = new SubledgerService(subStore, store, ledger, links, clock, determination);
     public final YearEndService yearEnd = new YearEndService(store, ledger, clock);
     public final RevaluationService revaluation = new RevaluationService(store, subStore, detStore, determination, ledger, fx, clock);

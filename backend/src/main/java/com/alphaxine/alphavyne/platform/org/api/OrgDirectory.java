@@ -13,4 +13,7 @@ public interface OrgDirectory {
 
     /** True if the active cost centre exists. Test doubles that do not model cost centres accept any code. */
     default boolean costCentreExists(String code) { return true; }
+
+    /** True if the active profit centre of the organisation structure exists (wave A2 ledger dimensions). Test doubles that do not model profit centres accept any code. */
+    default boolean profitCentreExists(String code) { return true; }
 }

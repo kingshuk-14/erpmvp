@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class MasterDataService implements MasterDataDirectory, BusinessPartnerSearch, ExchangeRates, com.alphaxine.alphavyne.platform.masterdata.api.VendorRegistry {
+public class MasterDataService implements com.alphaxine.alphavyne.platform.masterdata.api.PartnerContactUpdater, MasterDataDirectory, BusinessPartnerSearch, ExchangeRates, com.alphaxine.alphavyne.platform.masterdata.api.VendorRegistry, com.alphaxine.alphavyne.platform.masterdata.api.TaxIdValidator, com.alphaxine.alphavyne.platform.masterdata.api.PartnerRegistry {
     public static final String BP_RANGE = "BUSINESS_PARTNER";
     public static final String MATERIAL_RANGE = "MATERIAL";
     static final Set<String> KINDS = Set.of("ORGANISATION", "PERSON");
@@ -44,17 +44,90 @@ public class MasterDataService implements MasterDataDirectory, BusinessPartnerSe
     private final NumberingApi numbering;
     private final AuditLog audit;
     private final Clock clock;
+    private final com.alphaxine.alphavyne.platform.config.api.ConfigApi config;
 
-    public MasterDataService(MasterDataStore store, NumberingApi numbering, AuditLog audit, Clock clock) {
+    /** Without a configuration source (unit tests): the tax-ID check is off. */
+    public MasterDataService(MasterDataStore store, NumberingApi numbering, AuditLog audit, Clock clock) { this(store, numbering, audit, clock, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MasterDataService(MasterDataStore store, NumberingApi numbering, AuditLog audit, Clock clock, com.alphaxine.alphavyne.platform.config.api.ConfigApi config) {
         this.store = store;
         this.numbering = numbering;
         this.audit = audit;
         this.clock = clock;
+        this.config = config;
+        installImporterValidator();
+    }
+
+    private PartnerGovernanceService governance;
+
+    /** Set by the governance service (duplicate detection, change approval); absent in plain unit tests. */
+    void setGovernance(PartnerGovernanceService g) { this.governance = g; }
+
+    // ---- tax-ID check (WP-10) --------------------------------------------------------------------------------
+
+    public record TaxIdStatus(boolean enabled, boolean blocking, String kind, boolean ok, List<String> problems) {}
+
+    /** A-814: the importers' GSTIN and PAN tests ARE this validator with the configured codes, whatever the master switch of the partner form says (a bad row is always rejected). */
+    private void installImporterValidator() {
+        if (config == null) return;
+        com.alphaxine.alphavyne.platform.migration.api.IdentifierChecks.configure(new com.alphaxine.alphavyne.platform.migration.api.IdentifierChecks.Validator() {
+            @Override public String gstinProblem(String v) { return problem(v, TaxIdCheck.Kind.GSTIN); }
+            @Override public String panProblem(String v) { return problem(v, TaxIdCheck.Kind.PAN); }
+            private String problem(String v, TaxIdCheck.Kind kind) {
+                TaxIdCheck.Result r = taxIdCheck().check(v);
+                return r.kind() == kind && r.ok() ? null : "'" + v + "' " + (kind == TaxIdCheck.Kind.GSTIN ? "is not a valid GSTIN: " : "is not a valid PAN: ") + String.join(" ", r.problems());
+            }
+        });
+    }
+
+    private boolean flag(String key) { return config != null && config.bool(key, "*"); }
+
+    private TaxIdCheck taxIdCheck() {
+        return new TaxIdCheck(new TreeSet<>(config.stringList(MasterDataConfigKeys.STATE_CODES, "*")), new TreeSet<>(config.stringList(MasterDataConfigKeys.PAN_HOLDER_LETTERS, "*")));
+    }
+
+    /** Public PAN check for other modules (TaxIdValidator): independent of the partner-entry switches; fails closed without configuration. */
+    @Override public String panProblem(String pan) {
+        if (config == null) return "The tax-ID check is not configured.";
+        String v = blank(pan);
+        if (v == null) return "No PAN.";
+        if (config.stringList(MasterDataConfigKeys.PAN_HOLDER_LETTERS, "*").isEmpty()) return "No PAN holder letters are configured (" + MasterDataConfigKeys.PAN_HOLDER_LETTERS + "): a PAN cannot be validated.";
+        if (v.length() != 10) return "A PAN has 10 characters; this has " + v.length() + ".";
+        if (!v.equals(v.toUpperCase())) return "Use capital letters.";
+        TaxIdCheck.Result r = taxIdCheck().check(v);
+        return r.ok() ? null : String.join(" ", r.problems());
+    }
+
+    /** Result of the check for a value typed for a country; foreign or empty IDs are not checked (ok, no problems). */
+    public TaxIdStatus checkTaxId(String taxId, String country) {
+        boolean on = flag(MasterDataConfigKeys.VALIDATION_ENABLED), block = flag(MasterDataConfigKeys.VALIDATION_BLOCKING);
+        String v = blank(taxId);
+        if (!on || v == null || (blank(country) != null && !"IN".equals(country))) return new TaxIdStatus(on, block, "NONE", true, List.of());
+        TaxIdCheck.Result r = taxIdCheck().check(v);
+        return new TaxIdStatus(true, block, r.kind().name(), r.ok(), r.problems());
+    }
+
+    public TaxIdStatus partnerTaxIdStatus(String number) { BusinessPartner p = partner(number); return checkTaxId(p.taxId(), p.country()); }
+
+    /** New or changed ID that fails: refused when blocking, otherwise (and for an unchanged legacy ID) a warning in the audit trail. */
+    private void enforceTaxId(PartnerRequest q, BusinessPartner existing, String actor, String number) {
+        TaxIdStatus s = checkTaxId(q.taxId(), q.country());
+        if (!s.enabled() || s.ok()) return;
+        boolean legacy = existing != null && java.util.Objects.equals(blank(q.taxId()), existing.taxId());
+        if (s.blocking() && !legacy) throw new PlatformException.Invalid(s.problems());
+        audit.record(AuditEvent.of(actor, "masterdata", "BP_TAXID_WARNING", "business_partner", number == null ? "(new)" : number).withAfter(java.util.Map.<String, Object>of("taxId", String.valueOf(blank(q.taxId())), "problems", String.join(" ", s.problems()))));
     }
 
     // ---- api for other modules ------------------------------------------------------------------------------
 
     @Override public boolean currencyExists(String code) { return code != null && store.currency(code).filter(Currency::active).isPresent(); }
+
+    @Override public Optional<PartnerCard> partnerCard(String number) {
+        return number == null ? Optional.empty() : store.partner(number).map(p -> new PartnerCard(p.number(), p.name(), p.taxId(), p.country(), p.city(), p.address(), p.email(), p.phone()));
+    }
+
+    @Override public Optional<String> materialDescription(String number) { return number == null ? Optional.empty() : store.material(number).map(Material::description); }
 
     @Override public Optional<Integer> currencyMinorUnits(String code) {
         return code == null ? Optional.empty() : store.currency(code).filter(Currency::active).map(Currency::minorUnits);
@@ -181,6 +254,8 @@ public class MasterDataService implements MasterDataDirectory, BusinessPartnerSe
     @Transactional
     public BusinessPartner createPartner(PartnerRequest q, String actor) {
         Set<String> roles = checkPartner(q, null);
+        enforceTaxId(q, null, actor, null);
+        if (governance != null) governance.onCreate(q, actor);
         String number = numbering.next(BP_RANGE, "*", 0);
         Instant now = clock.instant();
         BusinessPartner p = new BusinessPartner(number, q.kind(), q.name().trim(), blank(q.taxId()), blank(q.country()), blank(q.email()),
@@ -196,10 +271,30 @@ public class MasterDataService implements MasterDataDirectory, BusinessPartnerSe
         return createPartner(new PartnerRequest("ORGANISATION", name, taxId, country, email, null, null, null, List.of("VENDOR"), null, null), actor).number();
     }
 
+    @Override
     @Transactional
+    public String createCustomer(String name, String country, String email, String phone, String actor) {
+        return createPartner(new PartnerRequest("ORGANISATION", name, null, country, email, phone, null, null, List.of("CUSTOMER"), null, null), actor).number();
+    }
+
+    @Transactional
+    @Override
+    public void updateContact(String number, String field, String value, String actor) {
+        BusinessPartner c = partner(number);
+        String name = c.name(), email = c.email(), phone = c.phone();
+        switch (field == null ? "" : field) {
+            case "name" -> name = value;
+            case "email" -> email = value;
+            case "phone" -> phone = value;
+            default -> throw new PlatformException.Invalid("Field " + field + " cannot be changed from a change request; only name, email and phone.");
+        }
+        updatePartner(number, new PartnerRequest(c.kind(), name, c.taxId(), c.country(), email, phone, c.city(), c.address(), new java.util.ArrayList<>(c.roles()), null, null), actor);
+    }
+
     public BusinessPartner updatePartner(String number, PartnerRequest q, String actor) {
         BusinessPartner cur = partner(number);
         Set<String> roles = checkPartner(q, cur);
+        enforceTaxId(q, cur, actor, number);
         BusinessPartner p = new BusinessPartner(number, cur.kind(), q.name().trim(), blank(q.taxId()), blank(q.country()), blank(q.email()),
                 blank(q.phone()), blank(q.city()), blank(q.address()), q.active() == null ? cur.active() : q.active(), roles,
                 cur.createdAt(), cur.createdBy(), clock.instant(), actor, q.version() == null ? cur.version() : q.version());

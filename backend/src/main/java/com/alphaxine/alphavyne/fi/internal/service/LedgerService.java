@@ -63,8 +63,27 @@ public class LedgerService {
     private final FxConverter fx;
     private final MasterDataDirectory masterData;
     private final Clock clock;
+    private final GoLiveGate gate;
+    private final LedgerDimensionPolicy dimensions;
+    private final PostingControlPolicy controls;
 
     public LedgerService(LedgerStore store, SubledgerStore subledger, FxConverter fx, MasterDataDirectory masterData, Clock clock) {
+        this(store, subledger, fx, masterData, clock, GoLiveGate.OPEN);
+    }
+
+    public LedgerService(LedgerStore store, SubledgerStore subledger, FxConverter fx, MasterDataDirectory masterData, Clock clock, GoLiveGate gate) {
+        this(store, subledger, fx, masterData, clock, gate, LedgerDimensionPolicy.OFF);
+    }
+
+    public LedgerService(LedgerStore store, SubledgerStore subledger, FxConverter fx, MasterDataDirectory masterData, Clock clock, GoLiveGate gate, LedgerDimensionPolicy dimensions) {
+        this(store, subledger, fx, masterData, clock, gate, dimensions, PostingControlPolicy.OFF);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public LedgerService(LedgerStore store, SubledgerStore subledger, FxConverter fx, MasterDataDirectory masterData, Clock clock, GoLiveGate gate, LedgerDimensionPolicy dimensions, PostingControlPolicy controls) {
+        this.controls = controls;
+        this.dimensions = dimensions;
+        this.gate = gate;
         this.store = store;
         this.subledger = subledger;
         this.fx = fx;
@@ -86,41 +105,41 @@ public class LedgerService {
         return append(draft, user, Kind.SYSTEM, null);
     }
 
-    @Transactional
-    public JournalEntry reverse(String company, String number, LocalDate date, String reason, String user) {
-        JournalEntry orig = store.findEntry(company, number)
-                .orElseThrow(() -> new LedgerException("Entry " + number + " not found in company code " + company + "."));
-        if (orig.type() == EntryType.REVERSAL) {
-            throw new LedgerException("A reversal entry cannot itself be reversed; post a new entry.");
-        }
-        if (orig.type() == EntryType.CLOSING) {
-            throw new LedgerException("A year-end closing entry cannot be reversed.");
-        }
+    /** Why an entry cannot be reversed now, or null when it can (read-only; the checks of {@link #reverse} in their order). {@code reasonMissing} adds the "reason is required" problem. */
+    @Transactional(readOnly = true)
+    public String reversalBlocker(String company, String number, boolean reasonMissing) {
+        JournalEntry orig = store.findEntry(company, number).orElse(null);
+        if (orig == null) return "Entry " + number + " not found in company code " + company + ".";
+        if (orig.type() == EntryType.REVERSAL) return "A reversal entry cannot itself be reversed; post a new entry.";
+        if (orig.type() == EntryType.CLOSING) return "A year-end closing entry cannot be reversed.";
         String already = store.reversals(company).get(number);
-        if (already != null) {
-            throw new LedgerException("Entry " + number + " was already reversed by " + already + ".");
-        }
-        if (reason == null || reason.isBlank()) {
-            throw new LedgerException("A reason is required to reverse an entry.");
-        }
-        List<OpenItem> origItems = subledger.itemsOfEntry(company, number);
-        for (OpenItem i : origItems) {
+        if (already != null) return "Entry " + number + " was already reversed by " + already + ".";
+        if (reasonMissing) return "A reason is required to reverse an entry.";
+        for (OpenItem i : subledger.itemsOfEntry(company, number)) {
             if (!i.open() || i.residualTxn() != i.amountTxn()) {
-                throw new LedgerException("Entry " + number + " has open items that are already cleared (partly or fully); "
-                        + "reverse the clearing first - not supported yet - or post a correcting document.");
+                return "Entry " + number + " has open items that are already cleared (partly or fully); reverse the clearing first - not supported yet - or post a correcting document.";
             }
         }
+        return null;
+    }
+
+    @Transactional
+    public JournalEntry reverse(String company, String number, LocalDate date, String reason, String user) {
+        String blocked = reversalBlocker(company, number, reason == null || reason.isBlank());
+        if (blocked != null) throw new LedgerException(blocked);
+        JournalEntry orig = store.findEntry(company, number).orElseThrow();
+        List<OpenItem> origItems = subledger.itemsOfEntry(company, number);
 
         List<Draft.DraftLine> swapped = new ArrayList<>();
         List<JournalLine> exact = new ArrayList<>();
         for (JournalLine l : orig.lines()) {
-            swapped.add(new Draft.DraftLine(l.account(), l.credit(), l.debit(), l.memo(), l.currency(), l.rate(), l.partner()));
+            swapped.add(new Draft.DraftLine(l.account(), l.credit(), l.debit(), l.memo(), l.currency(), l.rate(), l.partner(), l.dims()));
             exact.add(new JournalLine(l.account(), l.credit(), l.debit(), l.memo(), l.currency(), l.txnCredit(), l.txnDebit(), l.rate(),
-                    l.groupCredit(), l.groupDebit(), l.partner()));
+                    l.groupCredit(), l.groupDebit(), l.partner(), l.dims()));   // a reversal repeats the dimensions of the entry it reverses, whatever the switch says now
         }
         Draft draft = new Draft(company, date != null ? date : orig.date(), EntryType.REVERSAL, orig.scope(),
                 "Reversal of " + orig.number() + ": " + reason.trim(), orig.number(), swapped, orig.number());
-        JournalEntry rev = append(draft, user, Kind.REVERSAL, exact);
+        JournalEntry rev = append(draft, user, Kind.REVERSAL, exact, orig.type() == EntryType.MIGRATION || orig.type() == EntryType.OPENING);
 
         // The original's open items and the reversal's offsetting items clear each other.
         if (!origItems.isEmpty()) {
@@ -142,7 +161,10 @@ public class LedgerService {
         DraftValidator.Context cx = new DraftValidator.Context(company, accountMap(), store.assignedAccounts(company.code()),
                 periodMap(company.code()), Kind.SYSTEM, fx::currencyExists, masterData::businessPartnerHasRole);
         List<String> errors = new ArrayList<>(DraftValidator.validate(draft, cx));
-        if (errors.isEmpty()) convert(draft, company, errors);
+        if (errors.isEmpty()) {
+            Draft prepared = dimensions.prepare(company, draft, accountMap(), errors);
+            if (errors.isEmpty()) convert(prepared, company, errors);
+        }
         return errors;
     }
 
@@ -154,18 +176,30 @@ public class LedgerService {
     private Instant now() { return Instant.now(clock).truncatedTo(ChronoUnit.MICROS); }   // Postgres precision
 
     private JournalEntry append(Draft draft, String user, Kind kind, List<JournalLine> exactLines) {
+        return append(draft, user, kind, exactLines, false);
+    }
+
+    /** {@code exemptReversal}: this is the reversal of an opening / migration document (a rolled-back import), which is part of loading the opening position. */
+    private JournalEntry append(Draft draft, String user, Kind kind, List<JournalLine> exactLines, boolean exemptReversal) {
         Company company = draft.companyCode() == null ? null : store.company(draft.companyCode()).orElse(null);
         if (company == null) {
             throw new LedgerException("Company code " + draft.companyCode() + " is not set up in Finance.");
         }
+        // Go-live gate (A-812): the single posting choke point. Opening / migration documents are how the opening position is loaded, so they are exempt.
+        if (!exemptReversal && draft.type() != EntryType.MIGRATION && draft.type() != EntryType.OPENING) gate.require(company.code());
         Map<String, Account> accounts = accountMap();
         DraftValidator.Context cx = new DraftValidator.Context(company, accounts, store.assignedAccounts(company.code()),
                 periodMap(company.code()), kind, fx::currencyExists, masterData::businessPartnerHasRole);
         List<String> errors = new ArrayList<>(DraftValidator.validate(draft, cx));
+        // B1 posting controls (FI-005, FI-006, FI-014): company rules; the policy is OFF (reads nothing) until a control is switched on. Reversal of an opening / migration document is exempt.
+        if (errors.isEmpty() && !exemptReversal) controls.checkDraft(company, draft, kind, accounts, user, errors);
 
         List<JournalLine> lines = exactLines;
         if (errors.isEmpty() && lines == null) {
-            lines = convert(draft, company, errors);
+            // A-1300: derive and check the ledger dimensions (switch on) or drop them (switch off, and always for the year-end closing entry).
+            Draft prepared = kind == Kind.CLOSING ? LedgerDimensionPolicy.withoutDimensions(draft) : dimensions.prepare(company, draft, accounts, errors);
+            if (errors.isEmpty()) lines = convert(prepared, company, errors);
+            if (errors.isEmpty() && !exemptReversal) controls.checkLines(company, draft, kind, lines, accounts, user, errors);   // FI-145 limits, in local amounts
         }
         if (!errors.isEmpty()) throw new LedgerException(errors);
 
@@ -194,7 +228,7 @@ public class LedgerService {
                 draft.reversalOf(),
                 head.lastHash(),
                 null,
-                Hashing.CURRENT);
+                Hashing.versionFor(lines));
         JournalEntry entry = withHash(unsigned);
         store.insertEntry(entry);
         store.updateHead(company.code(), entry.seq(), entry.hash());
@@ -312,7 +346,7 @@ public class LedgerService {
         for (int i = 0; i < size; i++) {
             Draft.DraftLine l = in.get(i);
             out.add(new JournalLine(l.account(), ldr[i], lcr[i], l.memo() == null ? "" : l.memo().trim(), cur[i], tdr[i], tcr[i],
-                    rate[i], gdr[i], gcr[i], l.partner() == null || l.partner().isBlank() ? null : l.partner().trim()));
+                    rate[i], gdr[i], gcr[i], l.partner() == null || l.partner().isBlank() ? null : l.partner().trim(), l.dims()));
         }
         return out;
     }
@@ -406,6 +440,41 @@ public class LedgerService {
         if (companyCode != null && !companyCode.isBlank()) store.assignAccount(companyCode, code);
         audit(user, "ACCOUNT_ADDED", code + " " + acc.name() + (companyCode == null || companyCode.isBlank() ? "" : " (assigned to " + companyCode + ")"));
         return acc;
+    }
+
+    public record AccountChange(String name, String indAsLine, String gaapLine, Boolean active, Boolean deletionFlag) {}
+
+    /**
+     * FI-012: changes an account after creation: its name, its reporting lines, blocking and unblocking for posting, and the deletion flag. The code, the type and the reconciliation type never change, no account is physically
+     * deleted, and nothing is posted. The deletion flag needs a blocked account whose balance is nil in every company; unblocking clears the flag. A reconciliation account cannot be blocked (the sub-ledger needs it).
+     */
+    @Transactional
+    public Account updateAccount(String code, AccountChange ch, String user) {
+        Account a = accountMap().get(code);
+        if (a == null) throw new LedgerException("Account " + code + " does not exist.");
+        List<String> errors = new ArrayList<>();
+        String name = ch.name() == null ? a.name() : ch.name().trim();
+        if (name.isBlank()) errors.add("Account name is required.");
+        boolean active = ch.active() == null ? a.active() : ch.active();
+        boolean flag = ch.deletionFlag() == null ? store.deletionFlagged().contains(code) : ch.deletionFlag();
+        if (a.group() && (ch.indAsLine() != null || ch.gaapLine() != null || ch.active() != null || ch.deletionFlag() != null)) errors.add("A group account can only be renamed.");
+        if (!a.group()) {
+            if (ch.indAsLine() != null) checkMapping(errors, Ledger.IND_AS, ch.indAsLine(), a.type());
+            if (ch.gaapLine() != null) checkMapping(errors, Ledger.US_GAAP, ch.gaapLine(), a.type());
+            if (!active && a.reconType() != null) errors.add("Account " + code + " is a reconciliation account of the " + a.reconType() + " sub-ledger and cannot be blocked.");
+            if (active && ch.active() != null && !a.active()) flag = false;   // unblocking clears the deletion flag
+            if (flag && active) errors.add("Only a blocked account can be flagged for deletion: block it first.");
+            if (flag && !active) for (Company c : store.companies()) {
+                LedgerStore.Balance b = store.balances(c.code(), Ledger.IND_AS, null, null, LedgerStore.Basis.LOCAL, true).get(code);
+                if (b != null && b.debit() - b.credit() != 0) errors.add("Account " + code + " still has a balance in company " + c.code() + "; clear it before flagging the account for deletion.");
+            }
+        }
+        if (!errors.isEmpty()) throw new LedgerException(errors);
+        boolean wasFlag = store.deletionFlagged().contains(code);
+        store.updateAccount(code, name, a.group() ? null : ch.indAsLine(), a.group() ? null : ch.gaapLine(), active, flag);
+        audit(user, "ACCOUNT_CHANGED", code + ": name '" + a.name() + "' -> '" + name + "'; active " + a.active() + " -> " + active + "; deletion flag " + wasFlag + " -> " + flag
+                + (ch.indAsLine() != null || ch.gaapLine() != null ? "; reporting lines " + a.indAsLine() + "/" + a.gaapLine() + " -> " + (ch.indAsLine() == null ? a.indAsLine() : ch.indAsLine()) + "/" + (ch.gaapLine() == null ? a.gaapLine() : ch.gaapLine()) : ""));
+        return accountMap().get(code);
     }
 
     /** Makes existing accounts postable in a company code (its chart of accounts). */

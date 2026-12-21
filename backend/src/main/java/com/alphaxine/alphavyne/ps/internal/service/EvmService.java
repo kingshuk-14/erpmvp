@@ -60,6 +60,29 @@ public class EvmService {
         return d;
     }
 
+    /** PS-012: with ps.plan.evm_planned_value on, the active cost plan (period to amount) per leaf element; empty otherwise, so planned value stays linear. */
+    private Map<String, Map<String, Long>> planByElement(String project) {
+        Map<String, Map<String, Long>> out = new HashMap<>();
+        if (!config.bool(com.alphaxine.alphavyne.ps.internal.config.PsA1Config.PLAN_FOR_EVM, null)) return out;
+        for (Doc pl : store().list(RecordStore.Query.of(com.alphaxine.alphavyne.ps.api.PsA1Types.PLAN).data("project", project).status("ACTIVE").limit(100))) {
+            if (!"PLAN".equals(Data.str(pl.data(), "purpose"))) continue;
+            for (Map<String, Object> l : Data.lines(pl.data())) if ("COST".equals(Data.str(l, "kind")) && Data.str(l, "wbs") != null) out.computeIfAbsent(Data.str(l, "wbs"), k -> new java.util.TreeMap<>()).merge(Data.str(l, "period"), Data.lng(l, "amount"), Long::sum);
+        }
+        return out;
+    }
+
+    /** Plan cost up to the date: every earlier month in full, the month of the date pro rata to the days elapsed. */
+    static long plannedValue(Map<String, Long> periods, LocalDate asOf) {
+        long sum = 0;
+        String cur = asOf.toString().substring(0, 7);
+        for (Map.Entry<String, Long> e : periods.entrySet()) {
+            int c = e.getKey().compareTo(cur);
+            if (c < 0) sum += e.getValue();
+            else if (c == 0) sum += pct(e.getValue(), (double) asOf.getDayOfMonth() / asOf.lengthOfMonth());
+        }
+        return sum;
+    }
+
     private static long pct(long amount, double fraction) { return BigDecimal.valueOf(amount).multiply(BigDecimal.valueOf(fraction)).setScale(0, RoundingMode.HALF_UP).longValueExact(); }
 
     private static Double ratio(long a, long b) { return b == 0 ? null : Math.round((double) a / b * 10000) / 10000.0; }
@@ -81,6 +104,7 @@ public class EvmService {
         for (Doc c : store().list(RecordStore.Query.of(PsDocTypes.COST).data("project", project).limit(100000)))
             if ("POSTED".equals(c.status()) && !c.docDate().isAfter(asOf)) acwp.merge(Data.str(c.data(), "wbs"), c.amount(), Long::sum);
         List<Map<String, Object>> lines = Data.lines(prj.data());
+        Map<String, Map<String, Long>> plannedFromPlan = planByElement(project);
         Map<String, Map<String, Object>> byCode = new LinkedHashMap<>();
         for (Map<String, Object> l : lines) byCode.put(Data.str(l, "wbs"), l);
         Map<String, long[]> v = new LinkedHashMap<>();   // bac, bcws, bcwp, acwp
@@ -91,7 +115,8 @@ public class EvmService {
             long bac = l.get("budget") == null ? 0 : Data.lng(l, "budget");
             LocalDate s = Data.str(l, "start") == null ? pStart : LocalDate.parse(Data.str(l, "start")), f = Data.str(l, "finish") == null ? pEnd : LocalDate.parse(Data.str(l, "finish"));
             double frac = asOf.isBefore(s) ? 0 : !asOf.isBefore(f) ? 1 : (double) (ChronoUnit.DAYS.between(s, asOf) + 1) / (ChronoUnit.DAYS.between(s, f) + 1);
-            long[] x = {bac, pct(bac, frac), pct(bac, pct.getOrDefault(w, 0L) / 10000.0), acwp.getOrDefault(w, 0L)};
+            Long fromPlan = plannedFromPlan.get(w) == null ? null : plannedValue(plannedFromPlan.get(w), asOf);
+            long[] x = {bac, fromPlan != null ? fromPlan : pct(bac, frac), pct(bac, pct.getOrDefault(w, 0L) / 10000.0), acwp.getOrDefault(w, 0L)};
             for (String p = w; p != null; p = Data.str(byCode.get(p), "parent")) for (int i = 0; i < 4; i++) v.get(p)[i] += x[i];
         }
         boolean cpiMethod = !"BUDGET".equalsIgnoreCase(config.string(PsModuleConfig.Keys.EAC_METHOD, null));

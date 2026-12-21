@@ -31,8 +31,61 @@ public class PpController {
     private final OeeService oee;
     private final com.alphaxine.alphavyne.pp.internal.service.SalesOrderCheck soCheck;
 
-    public PpController(DocEngine engine, MrpService mrp, com.alphaxine.alphavyne.pp.internal.service.SchedulingService scheduling, ReworkService rework, AlertService alerts, OeeService oee, com.alphaxine.alphavyne.pp.internal.service.SalesOrderCheck soCheck) {
-        this.engine = engine; this.mrp = mrp; this.scheduling = scheduling; this.rework = rework; this.alerts = alerts; this.oee = oee; this.soCheck = soCheck;
+    private final com.alphaxine.alphavyne.pp.internal.service.TerminalService terminal;
+    private final com.alphaxine.alphavyne.pp.internal.service.ReplanService replan;
+
+    public PpController(DocEngine engine, MrpService mrp, com.alphaxine.alphavyne.pp.internal.service.SchedulingService scheduling, ReworkService rework, AlertService alerts, OeeService oee, com.alphaxine.alphavyne.pp.internal.service.SalesOrderCheck soCheck,
+            com.alphaxine.alphavyne.pp.internal.service.TerminalService terminal, com.alphaxine.alphavyne.pp.internal.service.ReplanService replan) {
+        this.engine = engine; this.mrp = mrp; this.scheduling = scheduling; this.rework = rework; this.alerts = alerts; this.oee = oee; this.soCheck = soCheck; this.terminal = terminal; this.replan = replan;
+    }
+
+    /** What a keyboard-wedge scan typed: an order number, or order/operation as printed on the traveller (pp.terminal.enabled). */
+    @GetMapping("/terminal/resolve")
+    @RequirePermission(PpPermissions.PRODORDER_READ)
+    public Map<String, Object> terminalResolve(@RequestParam("code") String code) {
+        Principal me = CurrentUser.require();
+        return terminal.resolve(code, pl -> me.canAccess(Principal.SCOPE_PLANT, pl));
+    }
+
+    /** Operations waiting or running at a plant or work centre, in working order (pp.terminal.enabled). */
+    @GetMapping("/terminal/queue")
+    @RequirePermission(PpPermissions.PRODORDER_READ)
+    public List<Map<String, Object>> terminalQueue(@RequestParam("plant") String plant, @RequestParam(name = "workCentre", required = false) String workCentre) {
+        plantAccess(plant);
+        return terminal.queue(plant, workCentre);
+    }
+
+    /** Cost sheet of one order: planned against actual, value booked, work in progress, scrap cost estimate, consistency findings (read only). */
+    @GetMapping("/orders/{number}/cost")
+    @RequirePermission(PpPermissions.SUMMARY_READ)
+    public Map<String, Object> orderCost(@PathVariable("number") String number) { return com.alphaxine.alphavyne.pp.internal.service.OrderCostSheet.of(engine.get("pp", PpDocTypes.PRODORDER, number, CurrentUser.require())); }
+
+    /** Capacity levelling suggestions for overloaded work centre days (read only; nothing is moved). */
+    @GetMapping("/capacity/levelling")
+    @RequirePermission(PpPermissions.CAPACITY_READ)
+    public Map<String, Object> levelling(@RequestParam("plant") String plant, @RequestParam(name = "from", required = false) String from, @RequestParam(name = "days", required = false, defaultValue = "10") int days) {
+        plantAccess(plant);
+        return scheduling.levelling(plant, from == null || from.isBlank() ? java.time.LocalDate.now() : java.time.LocalDate.parse(from), Math.min(Math.max(days, 1), 60));
+    }
+
+    @GetMapping("/oee/trend")
+    @RequirePermission(PpPermissions.CAPACITY_READ)
+    public Map<String, Object> oeeTrend(@RequestParam("plant") String plant, @RequestParam(name = "from", required = false) String from, @RequestParam(name = "to", required = false) String to, @RequestParam(name = "bucketDays", required = false, defaultValue = "7") int bucketDays) {
+        plantAccess(plant);
+        java.time.LocalDate t = to == null || to.isBlank() ? java.time.LocalDate.now() : java.time.LocalDate.parse(to);
+        return oee.trend(plant, from == null || from.isBlank() ? t.minusDays(83) : java.time.LocalDate.parse(from), t, bucketDays);
+    }
+
+    public record ConvertAllRequest(String plant, Boolean onlyFirmed) {}
+
+    /** Converts every firmed planned order of the plant (and, unless onlyFirmed, every open MRP proposal) into a production order. */
+    @PostMapping("/planorders/convert-all")
+    @RequirePermission(PpDocTypes.P_PLAN_CONVERT)
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<Doc> convertAll(@RequestBody ConvertAllRequest r) {
+        if (r == null || r.plant() == null || r.plant().isBlank()) throw new PlatformException.Invalid("Give the plant.");
+        plantAccess(r.plant());
+        return mrp.convertAll(r.plant(), r.onlyFirmed() == null || r.onlyFirmed(), CurrentUser.require());
     }
 
     public record DefectRequest(Long operation, Object qty, String reason, String disposition, String ncr) {}
@@ -42,7 +95,11 @@ public class PpController {
     @RequirePermission(PpDocTypes.P_PRD_DEFECT)
     public Map<String, Object> defect(@PathVariable("number") String number, @RequestBody DefectRequest r) {
         if (r == null || r.operation() == null || r.qty() == null) throw new PlatformException.Invalid("Give the operation, the defective quantity, the reason and the disposition.");
-        return rework.report(number, new ReworkService.Defect(r.operation(), com.alphaxine.alphavyne.platform.common.records.Qty.milli(r.qty()), r.reason(), r.disposition(), r.ncr()), CurrentUser.require());
+        Principal me = CurrentUser.require();
+        Map<String, Object> out = rework.report(number, new ReworkService.Defect(r.operation(), com.alphaxine.alphavyne.platform.common.records.Qty.milli(r.qty()), r.reason(), r.disposition(), r.ncr()), me);
+        Map<String, Object> rp = replan.afterDefect(number, me);
+        if (rp.size() > 1 || Boolean.TRUE.equals(rp.get("replanned"))) { out = new java.util.LinkedHashMap<>(out); out.put("replan", rp); }   // flag off: the answer is unchanged
+        return out;
     }
 
     @GetMapping("/orders/{number}/yield")

@@ -154,12 +154,23 @@ public class ScanCore {
 
     /** Bins not counted within the configured interval, oldest first (never counted first). Only bins of closed count sessions count as counted. */
     public List<Map<String, Object>> dueBins(String plant, String sloc) {
+        Map<String, Instant> last = lastCounted(plant, sloc);
+        long interval = config.number(WmModuleConfig.Keys.COUNT_INTERVAL_DAYS, null);
+        return dueBins(plant, sloc, last, b -> interval);
+    }
+
+    /** When each bin was last counted (closed count sessions only). */
+    public Map<String, Instant> lastCounted(String plant, String sloc) {
         Map<String, Instant> last = new LinkedHashMap<>();
         for (Doc s : store().list(RecordStore.Query.of(WmDocTypes.SCANSESSION).status("CLOSED").limit(5000))) {
             if (!"COUNT".equals(Data.str(s.data(), "process")) || !plant.equals(Data.str(s.data(), "plant")) || !sloc.equals(Data.str(s.data(), "storageLocation"))) continue;
             if (s.data().get("countedBins") instanceof List<?> l) for (Object b : l) last.merge(String.valueOf(b), s.updatedAt(), (a, c) -> a.isAfter(c) ? a : c);
         }
-        long interval = config.number(WmModuleConfig.Keys.COUNT_INTERVAL_DAYS, null);
+        return last;
+    }
+
+    /** Bins not counted within the interval the function gives for the bin (days), oldest first. */
+    public List<Map<String, Object>> dueBins(String plant, String sloc, Map<String, Instant> last, java.util.function.ToLongFunction<Doc> intervalOf) {
         Instant now = Instant.now(clock);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Doc b : wm.bins(plant, sloc)) {
@@ -167,7 +178,7 @@ public class ScanCore {
             String code = Data.str(b.data(), "binCode");
             Instant at = last.get(code);
             long days = at == null ? -1 : Duration.between(at, now).toDays();
-            if (at == null || days >= interval) out.add(new LinkedHashMap<>(Data.mapOf("bin", code, "lastCounted", at == null ? "" : at.toString(), "daysSince", days)));
+            if (at == null || days >= intervalOf.applyAsLong(b)) out.add(new LinkedHashMap<>(Data.mapOf("bin", code, "lastCounted", at == null ? "" : at.toString(), "daysSince", days)));
         }
         out.sort(Comparator.comparingLong((Map<String, Object> m) -> Data.lng(m, "daysSince") < 0 ? Long.MAX_VALUE : Data.lng(m, "daysSince")).reversed().thenComparing(m -> String.valueOf(m.get("bin"))));
         return out;

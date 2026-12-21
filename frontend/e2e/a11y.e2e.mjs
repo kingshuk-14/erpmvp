@@ -10,8 +10,12 @@ let pass = 0; let fail = 0; let WARNS = 0;
 const ok = (n) => { console.log('PASS  ' + n); pass++; };
 const bad = (n, m) => { console.log('FAIL  ' + n + '\n      ' + m); fail++; };
 
-const ROUTES = ['/', '/dashboards', '/dashboards/finance', '/dashboards/sales', '/dashboards/projects', '/dashboards/hr', '/dashboards/procurement', '/finance', '/finance/journal', '/finance/docs/payrun',
-  '/admin/organisation', '/admin/users', '/admin/masterdata', '/admin/migration', '/mm/po', '/crm/opportunity', '/ps/portfolio', '/hcm/employee'];
+const ROUTES = ['/', '/dashboards', '/dashboards/finance', '/dashboards/sales', '/dashboards/projects', '/dashboards/hr', '/dashboards/procurement', '/dashboards/role/pmo', '/dashboards/role/finance-role', '/dashboards/drill', '/finance', '/finance/journal', '/finance/docs/payrun',
+  '/admin/organisation', '/admin/users', '/admin/masterdata', '/admin/migration', '/mm/po', '/crm/opportunity', '/ps/portfolio', '/hcm/employee', '/hcm/utilisation', '/hcm/skillsearch', '/hcm/probation', '/hcm/employeereport', '/hcm/missingtimesheets', '/hcm/timeevaluation', '/approvals', '/notifications', '/admin/system', '/pp/terminal', '/pp/oee', '/pp/capacity',
+  '/finance/asset-schedule', '/finance/due-schedule', '/co/reconciliation', '/co/period-report', '/ps/utilisation', '/ps/results-analysis', '/ps/billing-preview',
+  // gap wave 2 platform and HCM pages
+  '/admin/documents', '/admin/service-accounts', '/admin/emergency-access', '/admin/webhooks', '/admin/inbound', '/admin/legal-holds', '/admin/read-log', '/hcm/comparatio', '/hcm/rates', '/hcm/candidateduplicates', '/hcm/subjectactions', '/hcm/accesslog', '/hcm/offerlink',
+  '/admin/audit', '/admin/archive', '/admin/security-events', '/admin/requests-overdue', '/admin/privacy/consent', '/admin/privacy/privacyreq', '/admin/ops-docs/drill', '/hcm/calendarfiles', '/hcm/compoffexpiry', '/hcm/preboardinglink', '/hcm/campaignreport', '/hcm/dataquality', '/hcm/retentionreport', '/hcm/letterpdf', '/hcm/nurturecamp', '/hcm/hrletter'];
 
 /** Runs in the page: returns a list of problems. */
 function audit() {
@@ -91,6 +95,13 @@ for (const theme of ['light', 'dark']) {
   await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
   const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; });
   ring ? ok(`focus ring is visible (${theme})`) : bad(`focus ring (${theme})`, 'activeElement has no outline');
+  // PLATFORM-142: a change of page is announced to screen readers through a polite live region
+  await page.goto(BASE + '/#/admin/organisation'); await page.getByRole('main').waitFor();
+  await page.getByRole('link', { name: 'Audit log' }).first().click();
+  await page.waitForFunction(() => /Audit log/.test(document.querySelector('[data-testid=route-announcer]')?.textContent ?? ''), null, { timeout: 5000 })
+    .then(() => ok(`page change is announced (${theme})`)).catch(() => bad(`page change announcement (${theme})`, 'the live region did not name the new page'));
+  const live = await page.evaluate(() => { const e = document.querySelector('[data-testid=route-announcer]'); return e ? { role: e.getAttribute('role'), live: e.getAttribute('aria-live') } : null; });
+  live && live.role === 'status' && live.live === 'polite' ? ok(`announcer is a polite status region (${theme})`) : bad(`announcer region (${theme})`, JSON.stringify(live));
   // command palette opens with Ctrl+K and closes with Escape, focus returns
   await page.keyboard.press('Control+k'); await page.getByRole('dialog', { name: 'Search and commands' }).waitFor();
   await page.getByRole('combobox', { name: 'Search' }).fill('finance'); await page.getByRole('dialog', { name: 'Search and commands' }).getByRole('option').first().waitFor();

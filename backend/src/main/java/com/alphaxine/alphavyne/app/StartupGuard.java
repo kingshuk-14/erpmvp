@@ -24,10 +24,12 @@ public class StartupGuard {
                         @Value("${alphavyne.deploy.replicas:1}") int replicas,
                         @Value("${alphavyne.deploy.internet-facing:false}") boolean internetFacing,
                         @Value("${alphavyne.migrations.mode:on-start}") String migrationsMode,
+                        @Value("${portal.public_exposure:false}") boolean portalPublicExposure,
+                        @Value("${portal.waf-marker:}") String wafMarker,
                         SecretRefs refs) {
         DeploymentGuard.Settings s = new DeploymentGuard.Settings(DeploymentGuard.parseProfiles(profiles), authMode,
                 SecretRefs.resolveConfigured(refs, "JWT_SECRET", jwtSecret), SecretRefs.resolveConfigured(refs, "MFA_ENCRYPTION_KEY", mfaKey),
-                replicas, internetFacing, migrationsMode);
+                replicas, internetFacing, migrationsMode, portalPublicExposure, wafMarker);
         DeploymentGuard.enforce(s);
         if (DeploymentGuard.isDev(s.profiles())) log.warn("Profile 'dev' is active: the start-up safety checks (secrets, single-replica local auth, separate migration user) are OFF. Never use it for real data.");
     }

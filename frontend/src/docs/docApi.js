@@ -14,13 +14,17 @@ export const docs = (base) => ({
   act: (kind, number, action, params) => send('POST', `${base}/${kind}/${encodeURIComponent(number)}/actions/${action}`, { params: params ?? {} }),
 });
 
-export const BASES = { fi: '/api/finance/docs', mm: '/api/mm/docs', wm: '/api/wm/docs', src: '/api/src/docs', sd: '/api/sd/docs', crm: '/api/crm/docs', plm: '/api/plm/docs', pp: '/api/pp/docs', qm: '/api/qm/docs', co: '/api/co/docs', pm: '/api/pm/docs', ps: '/api/ps/docs', hcm: '/api/hcm/docs' };
+export const BASES = { fi: '/api/finance/docs', mm: '/api/mm/docs', wm: '/api/wm/docs', src: '/api/src/docs', sd: '/api/sd/docs', crm: '/api/crm/docs', plm: '/api/plm/docs', pp: '/api/pp/docs', qm: '/api/qm/docs', co: '/api/co/docs', pm: '/api/pm/docs', ps: '/api/ps/docs', hcm: '/api/hcm/docs', privacy: '/api/privacy/docs', ops: '/api/privacy/docs' };
 
 export const mm = {
+  poPdf: (po) => http('GET', `/api/mm/orders/${encodeURIComponent(po)}/po.pdf`),
+  poStatus: (po) => http('GET', `/api/mm/orders/${encodeURIComponent(po)}/po-status`),
+  poSend: (po) => send('POST', `/api/mm/orders/${encodeURIComponent(po)}/send`),
   grir: (f) => http('GET', `/api/mm/grir${qs(f)}`),
   stock: (material, plant) => http('GET', `/api/mm/stock${qs({ material, plant })}`),
   matdocs: (material, plant, limit) => http('GET', `/api/mm/matdocs${qs({ material, plant, limit })}`),
   match: (invoice) => http('GET', `/api/mm/invoices/${encodeURIComponent(invoice)}/match`),
+  invoiceReview: (company) => http('GET', `/api/mm/invoice-review${qs({ company })}`),
   fromRequisition: (b) => send('POST', '/api/mm/orders/from-requisition', b),
   contractConsumption: (n) => http('GET', `/api/mm/contracts/${encodeURIComponent(n)}/consumption`),
   releaseSchedule: (n) => send('POST', `/api/mm/schedules/${encodeURIComponent(n)}/release`, {}),
@@ -103,6 +107,10 @@ export const portal = {
   ship: (po, b) => send('POST', `/api/src/portal/orders/${encodeURIComponent(po)}/shipments`, b),
   invoice: (po, b) => send('POST', `/api/src/portal/orders/${encodeURIComponent(po)}/invoices`, b),
   scorecard: () => http('GET', '/api/src/portal/scorecard'),
+  bidFiles: (n) => http('GET', `/api/src/w4/portal/events/${encodeURIComponent(n)}/bid/files`),
+  uploadBidFile: (n, b) => send('POST', `/api/src/w4/portal/events/${encodeURIComponent(n)}/bid/files`, b),
+  supplierChanges: () => http('GET', '/api/src/w4/portal/supplier-changes'),
+  raiseSupplierChange: (b) => send('POST', '/api/src/w4/portal/supplier-changes', b),
   queries: () => http('GET', '/api/src/portal/queries'),
   raise: (b) => send('POST', '/api/src/portal/queries', b),
   reply: (n, text) => send('POST', `/api/src/portal/queries/${encodeURIComponent(n)}/reply`, { text }),
@@ -110,8 +118,23 @@ export const portal = {
   addDocument: (b) => send('POST', '/api/src/portal/registration/documents', b),
 };
 
+export const fiPacks = {
+  list: (company) => http('GET', `/api/finance/packs${qs({ company })}`),
+  run: (code, company, from, to) => http('GET', `/api/finance/packs/${encodeURIComponent(code)}/run${qs({ company, from, to })}`),
+  exportCsv: (code, company, from, to) => http('GET', `/api/finance/packs/${encodeURIComponent(code)}/export${qs({ company, from, to })}`),
+};
+
+export const fiRecon = {
+  run: (company, from, to) => http('GET', `/api/finance/statements/ledger-reconciliation${qs({ company, from, to })}`),
+  exportCsv: (company, from, to) => http('GET', `/api/finance/statements/ledger-reconciliation/export${qs({ company, from, to })}`),
+};
+
+export const fiPay = {
+  review: (number) => http('GET', `/api/finance/payment-runs/${encodeURIComponent(number)}/review`),
+};
+
 export const fiAssets = {
-  register: (company) => http('GET', `/api/finance/assets/register${qs({ company })}`),
+  register: (company, status) => http('GET', `/api/finance/assets/register${qs({ company, status })}`),
   preview: (company, period) => http('GET', `/api/finance/assets/depreciation-preview${qs({ company, period })}`),
 };
 
@@ -123,6 +146,17 @@ export const workflow = {
   chains: () => http('GET', '/api/workflow/chains'),
   createChain: (c) => send('POST', '/api/workflow/chains', c),
   updateChain: (n, c) => send('PUT', `/api/workflow/chains/${encodeURIComponent(n)}`, c),
+  delegations: () => http('GET', '/api/workflow/delegations'),
+  createDelegation: (d) => send('POST', '/api/workflow/delegations', d),
+  revokeDelegation: (n) => send('POST', `/api/workflow/delegations/${encodeURIComponent(n)}/revoke`, {}),
+  runEscalation: () => send('POST', '/api/workflow/escalation/run', {}),
+};
+
+export const notify = {
+  count: () => http('GET', '/api/notify/mine/count'),
+  mine: (unread) => http('GET', `/api/notify/mine${qs({ unread })}`),
+  read: (id) => send('POST', `/api/notify/mine/${encodeURIComponent(id)}/read`, {}),
+  readAll: () => send('POST', '/api/notify/mine/read-all', {}),
 };
 
 export const sod = {
@@ -156,11 +190,17 @@ export const reference = {
 };
 
 export const sd = {
+  outputStatus: (kind, n) => http('GET', `/api/sd/output/${encodeURIComponent(kind)}/${encodeURIComponent(n)}`),
+  outputPdf: (kind, n) => http('GET', `/api/sd/output/${encodeURIComponent(kind)}/${encodeURIComponent(n)}/pdf`),
+  outputSend: (kind, n, to) => send('POST', `/api/sd/output/${encodeURIComponent(kind)}/${encodeURIComponent(n)}/send`, { to }),
+  approvalCheck: (kind, n) => http('GET', `/api/sd/approval-check/${encodeURIComponent(kind)}/${encodeURIComponent(n)}`),
   atp: (material, plant, qty, requestedDate) => http('GET', `/api/sd/atp${qs({ material, plant, qty, requestedDate })}`),
   orderFromQuotation: (b) => send('POST', '/api/sd/orders/from-quotation', b),
   deliveryFromOrder: (b) => send('POST', '/api/sd/deliveries/from-order', b),
   billingFromDelivery: (b) => send('POST', '/api/sd/billings/from-delivery', b),
   creditMemoFromReturn: (b) => send('POST', '/api/sd/credit-memos/from-return', b),
+  invoicePdf: (billing) => http('GET', `/api/sd/billings/${encodeURIComponent(billing)}/invoice.pdf`),
+  invoiceStatus: (billing) => http('GET', `/api/sd/billings/${encodeURIComponent(billing)}/invoice-status`),
   paymentStatus: (billing) => http('GET', `/api/sd/billings/${encodeURIComponent(billing)}/payment-status`),
   simulate: (material, customer, qty, date) => http('GET', `/api/sd/pricing/simulate${qs({ material, customer, qty, date })}`),
   credit: (customer, company) => http('GET', `/api/sd/credit/${encodeURIComponent(customer)}${qs({ company })}`),
@@ -185,6 +225,14 @@ export const fiClose = {
 };
 
 export const crm = {
+  workload: () => http('GET', '/api/crm/tickets/workload'),
+  slaSweep: () => send('POST', '/api/crm/tickets/sla-sweep', {}),
+  quotePdf: (n) => send('GET', `/api/crm/b1/quotes/${encodeURIComponent(n)}/quote.pdf`),
+  quoteEmail: (n, to) => send('POST', `/api/crm/w1/quotes/${encodeURIComponent(n)}/email${to ? `?to=${encodeURIComponent(to)}` : ''}`),
+  quoteHandoff: (n, body) => send('POST', `/api/crm/quotes/${encodeURIComponent(n)}/handoff`, body),
+  renewals: () => http('GET', '/api/crm/renewals'),
+  runRenewals: (stage) => send('POST', '/api/crm/renewals/run', { stage }),
+  massUpdate: (body) => send('POST', '/api/crm/records/mass-update', body),
   convert: (b) => send('POST', '/api/crm/leads/convert', b),
   rescore: (lead) => send('POST', `/api/crm/leads/${encodeURIComponent(lead)}/rescore`, {}),
   handoff: (b) => send('POST', '/api/crm/opportunities/handoff', b),
@@ -243,6 +291,12 @@ export const pp = {
   openRework: () => http('GET', '/api/pp/rework/open'),
   scanAlerts: (plant) => send('POST', `/api/pp/alerts/scan${qs({ plant })}`, {}),
   oee: (plant, from, to) => http('GET', `/api/pp/oee${qs({ plant, from, to })}`),
+  oeeTrend: (plant, from, to, bucketDays) => http('GET', `/api/pp/oee/trend${qs({ plant, from, to, bucketDays })}`),
+  levelling: (plant, from, days) => http('GET', `/api/pp/capacity/levelling${qs({ plant, from, days })}`),
+  orderCost: (order) => http('GET', `/api/pp/orders/${encodeURIComponent(order)}/cost`),
+  convertAll: (plant, onlyFirmed) => send('POST', '/api/pp/planorders/convert-all', { plant, onlyFirmed }),
+  terminalResolve: (code) => http('GET', `/api/pp/terminal/resolve${qs({ code })}`),
+  terminalQueue: (plant, workCentre) => http('GET', `/api/pp/terminal/queue${qs({ plant, workCentre })}`),
 };
 
 export const qm = {
@@ -264,6 +318,12 @@ export const qm = {
   visionSummary: (line) => http('GET', `/api/qm/vision/summary${qs({ line })}`),
   visionByOrder: (order) => http('GET', `/api/qm/vision/by-order/${encodeURIComponent(order)}`),
   auditExport: (profile, from, to) => http('GET', `/api/qm/audit-export/${encodeURIComponent(profile)}${qs({ from, to })}`),
+  dashboard: (from, to) => http('GET', `/api/qm/dashboard${qs({ from, to })}`),
+  worklist: () => http('GET', '/api/qm/worklist'),
+  recordResults: (lot, results) => send('POST', `/api/qm/flows/lot/${encodeURIComponent(lot)}/results`, { results }),
+  claimFromNcr: (ncr, body) => send('POST', `/api/qm/flows/claim-from-ncr/${encodeURIComponent(ncr)}`, body),
+  certPdf: (number) => http('GET', `/api/qm/certificates/${encodeURIComponent(number)}/pdf`),
+  warrantyAnalysis: (f) => http('GET', `/api/qm/warranty/analysis${qs(f)}`),
 };
 
 export const co = {
@@ -322,6 +382,14 @@ export const ps = {
   importNetwork: (project, body) => send('POST', `/api/ps/projects/${encodeURIComponent(project)}/network/import`, body),
   loading: (f) => http('GET', `/api/ps/resources/loading${qs(f)}`),
   level: (body) => send('POST', '/api/ps/resources/levelling', body),
+  wbsStatus: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/wbs-status`),
+  setWbsStatus: (project, wbs, body) => send('POST', `/api/ps/projects/${encodeURIComponent(project)}/wbs/${encodeURIComponent(wbs)}/status`, body),
+  closeChecks: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/close-checks`),
+  commitments: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/commitments`),
+  milestoneTrend: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/milestone-trend`),
+  hierarchy: (project) => http('GET', `/api/ps/projects/${encodeURIComponent(project)}/hierarchy`),
+  lineItems: (f) => http('GET', `/api/ps/reports/line-items${qs(f)}`),
+  margin: (f) => http('GET', `/api/ps/reports/margin${qs(f)}`),
 };
 
 export const hcm = {
@@ -334,6 +402,7 @@ export const hcm = {
   surveyResults: (survey) => http('GET', `/api/hcm/surveys/${encodeURIComponent(survey)}/results`),
   applicationSummary: (n) => http('GET', `/api/hcm/applications/${encodeURIComponent(n)}/summary`),
   offerLetter: (n) => http('GET', `/api/hcm/offers/${encodeURIComponent(n)}/letter`),
+  offerAcceptance: (n) => http('GET', `/api/hcm/offers/${encodeURIComponent(n)}/acceptance`),
   offerLetterPdf: (n) => http('GET', `/api/hcm/offers/${encodeURIComponent(n)}/letter.pdf`),
   punchesToTimesheet: (employee, weekStart) => send('POST', '/api/hcm/punches/to-timesheet', { employee, weekStart }),
   careerSiteFunnel: (n) => http('GET', `/api/hcm/careersites/${encodeURIComponent(n)}/funnel`),
@@ -394,4 +463,72 @@ export const migration = {
   commit: (id, mode, chunkSize) => send('POST', `/api/migration/batches/${id}/commit`, { mode, chunkSize }),
   rollback: (id) => send('POST', `/api/migration/batches/${id}/rollback`, {}),
   discard: (id) => send('POST', `/api/migration/batches/${id}/discard`, {}),
+};
+
+/** Transactional e-mail channel (WP-08): delivery log, retry, test message, channel status. Message text and attachments are never returned. */
+export const mail = {
+  status: () => http('GET', '/api/mail/status'),
+  deliveries: ({ status, docType, limit } = {}) => http('GET', `/api/mail/deliveries${qs({ status, docType, limit })}`),
+  retry: (id) => send('POST', `/api/mail/deliveries/${id}/retry`, {}),
+  test: (docType, to) => send('POST', '/api/mail/test', { docType, to }),
+};
+
+/** Admin Console > System (PLATFORM-061/064/067/113): health indicators, scheduled jobs with last outcome and history, run now, and the event outbox. */
+export const ops = {
+  system: () => http('GET', '/api/ops/system'),
+  jobs: () => http('GET', '/api/ops/jobs'),
+  runs: (job) => http('GET', `/api/ops/jobs/runs${qs({ job })}`),
+  runNow: (name) => send('POST', `/api/ops/jobs/${encodeURIComponent(name)}/run`, {}),
+  outbox: (status) => http('GET', `/api/events/outbox${qs({ status })}`),
+  dispatch: () => send('POST', '/api/events/dispatch', {}),
+  retryDead: () => send('POST', '/api/events/retry-dead', {}),
+};
+
+/** Migration reconciliation (WP-15): legacy trial balance, AR/AP control totals and asset register against the ledger, and the controller's sign-off. CSV files come back as { filename, csv }. */
+export const migrationRecon = {
+  template: (kind, examples) => http('GET', `/api/fi/migration-recon/templates/${encodeURIComponent(kind)}${qs({ examples: examples ? 'true' : undefined })}`),
+  run: (body) => send('POST', '/api/fi/migration-recon/runs', body),
+  runs: ({ company, limit } = {}) => http('GET', `/api/fi/migration-recon/runs${qs({ company, limit })}`),
+  get: (id) => http('GET', `/api/fi/migration-recon/runs/${id}`),
+  download: (id, what) => http('GET', `/api/fi/migration-recon/runs/${id}/downloads/${encodeURIComponent(what)}`),
+  signOff: (id, body) => send('POST', `/api/fi/migration-recon/runs/${id}/sign-off`, body),
+  current: (company) => http('GET', `/api/fi/migration-recon/current${qs({ company })}`),
+};
+
+/** Wave 1 platform: application log, error groups, refusals (ops), data protection (privacy) and account tools (iam). */
+export const w1 = {
+  log: (level, text) => http('GET', `/api/ops/log${qs({ level, q: text })}`),
+  errors: (open) => http('GET', `/api/ops/errors${qs({ open })}`),
+  ackError: (id) => send('POST', `/api/ops/errors/${encodeURIComponent(id)}/ack`, {}),
+  trace: (requestId) => http('GET', `/api/ops/trace/${encodeURIComponent(requestId)}`),
+  denials: (user) => http('GET', `/api/ops/denials${qs({ user })}`),
+  retention: () => http('GET', '/api/privacy/retention'),
+  runRetention: () => send('POST', '/api/privacy/retention/run', {}),
+  inventory: () => http('GET', '/api/privacy/inventory'),
+  subject: (subject) => http('GET', `/api/privacy/subject${qs({ subject })}`),
+  eraseSubject: (subject) => send('POST', '/api/privacy/subject/erase', { subject }),
+  activity: () => http('GET', '/api/iam/activity'),
+  explain: (user, permission) => http('GET', `/api/iam/explain${qs({ user, permission })}`),
+  composites: () => http('GET', '/api/iam/composites'),
+  setIncludes: (role, includes) => send('PUT', `/api/iam/roles/${encodeURIComponent(role)}/includes`, { includes }),
+  groups: () => http('GET', '/api/iam/group-mapping'),
+  setGroup: (group, roles) => send('PUT', `/api/iam/group-mapping${qs({ group })}`, { roles }),
+  sessions: (open) => http('GET', `/api/iam/sessions${qs({ open })}`),
+  revokeSessions: (b) => send('POST', '/api/iam/sessions/revoke', b),
+  campaigns: () => http('GET', '/api/iam/recert'),
+  startCampaign: (b) => send('POST', '/api/iam/recert', b),
+  campaign: (id) => http('GET', `/api/iam/recert/${id}`),
+  myReviews: () => http('GET', '/api/iam/recert/mine'),
+  decide: (id, decision, comment) => send('POST', `/api/iam/recert/items/${id}/decide`, { decision, comment }),
+  securityFeed: (after, limit) => http('GET', `/api/audit/feed${qs({ module: 'iam', after, limit })}`),
+  closeCampaign: (id, apply) => send('POST', `/api/iam/recert/${id}/close`, { apply }),
+};
+
+/** Per-user settings: display preferences, saved list views and dashboard layouts (PLATFORM-083/085/086/100/103). */
+export const settings = {
+  preferences: () => http('GET', '/api/me/settings/preferences'),
+  savePreferences: (data) => send('PUT', '/api/me/settings/PREFERENCES', { data }),
+  list: (kind) => http('GET', `/api/me/settings/${kind}`),
+  save: (kind, name, data, shared) => send('PUT', `/api/me/settings/${kind}`, { name, data, shared }),
+  remove: (id) => send('DELETE', `/api/me/settings/item/${id}`),
 };

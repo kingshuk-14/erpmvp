@@ -1,9 +1,12 @@
-// Browser end-to-end of HCM: self-service and manager inbox, goal alignment, compliance training, surveys, analytics (demo data; no payroll). Run against the dev harness (restart it first):
+// Browser end-to-end of HCM: self-service and manager inbox, goal alignment, compliance training, surveys, analytics (demo data; no payroll). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node hcm.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -71,8 +74,8 @@ await step('setup: manager and employee are created and linked to their logins; 
   await go('/hcm/orgchart');
   BOSS = must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Mia Manager (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Team lead', employmentType: 'PERMANENT', joiningDate: '2024-01-15', userName: 'manager', gender: 'FEMALE' }, lines: [] }), 'boss').number;
   WORKER = must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Eli Employee (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Analyst', employmentType: 'PERMANENT', joiningDate: '2025-03-01', manager: BOSS, userName: 'employee', gender: 'MALE' }, lines: [] }), 'worker').number;
-  must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Carl Contractor (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Contractor', employmentType: 'CONTRACT', joiningDate: '2026-01-05', contractEnd: '2026-12-10', agency: 'Demo Agency', siteAccess: 'GRANTED', manager: BOSS }, lines: [] }), 'contractor');
-  must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Dora Departed (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Contractor', employmentType: 'CONTINGENT', joiningDate: '2026-01-05', contractEnd: '2026-11-10', agency: 'Demo Agency', siteAccess: 'GRANTED', manager: BOSS }, lines: [] }), 'ended contractor');
+  must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Carl Contractor (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Contractor', employmentType: 'CONTRACT', joiningDate: '2026-01-05', contractEnd: D(14), agency: 'Demo Agency', siteAccess: 'GRANTED', manager: BOSS }, lines: [] }), 'contractor');
+  must(await api('/api/hcm/docs/EMPLOYEE', 'POST', { header: { name: 'Dora Departed (e2e demo)', companyCode: '1000', costCentre: 'CC1000', position: 'Contractor', employmentType: 'CONTINGENT', joiningDate: '2026-01-05', contractEnd: D(-30), agency: 'Demo Agency', siteAccess: 'GRANTED', manager: BOSS }, lines: [] }), 'ended contractor');
   G1 = must(await api('/api/hcm/docs/GOAL', 'POST', { header: { level: 'COMPANY', title: 'Grow revenue (e2e demo)', cycle: '2026', weight: 100 }, lines: [] }), 'g1').number;
   must(await api(`/api/hcm/docs/GOAL/${G1}/actions/activate`, 'POST', { params: {} }), 'activate g1');
   G2 = must(await api('/api/hcm/docs/GOAL', 'POST', { header: { level: 'INDIVIDUAL', employee: WORKER, title: 'Close five deals (e2e demo)', cycle: '2026', parentGoal: G1, weight: 100 }, lines: [] }), 'g2').number;
@@ -133,7 +136,7 @@ await step('employee: my space shows own profile and balance; the person can req
   const b = page.getByRole('table', { name: 'My leave balance' });
   await b.waitFor();
   expect((await text(b)).includes('Annual'), 'balance rows');
-  const r = must(await api('/api/hcm/docs/LEAVEREQUEST', 'POST', { header: { employee: WORKER, leaveType: 'ANNUAL', fromDate: '2026-12-14', toDate: '2026-12-15' }, lines: [] }), 'leave');
+  const r = must(await api('/api/hcm/docs/LEAVEREQUEST', 'POST', { header: { employee: WORKER, leaveType: 'ANNUAL', fromDate: M(0), toDate: M(1) }, lines: [] }), 'leave');
   must(await api(`/api/hcm/docs/LEAVEREQUEST/${r.number}/actions/submit`, 'POST', { params: {} }), 'submit');
   const boss = await api(`/api/hcm/docs/EMPLOYEE/${BOSS}`);
   expect(boss.status === 200 && boss.body.data.gender === undefined, 'colleague gender must be redacted without hcm.diversity.read');

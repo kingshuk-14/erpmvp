@@ -21,7 +21,7 @@ import org.springframework.security.web.SecurityFilterChain;
  *
  * URL-level rules are deliberately "permit": authorisation is declared on each handler (permission lint enforces it)
  * and decided by {@link PermissionAuthorizationManager}, which denies any handler that declares nothing.
- * This class is excluded from the offline harness bean graph (no real Spring Security there); it only compiles against
+ * This class is excluded from the stand-in harness bean graph (no real Spring Security there); it only compiles against
  * hand-written stubs and has never run under real Spring Security.
  */
 @Configuration

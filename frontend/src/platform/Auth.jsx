@@ -4,6 +4,7 @@ import { completeLogin, isOidcReturn, startLogin } from './oidc.js';
 import { auth } from './platformApi.js';
 import { clearSession, getSession, onSessionChange, setSession, can } from '../session.js';
 import { Errors } from '../components/ui.jsx';
+import { Tile } from '../components/Tile.jsx';
 
 const Ctx = createContext(null);
 export const useAuth = () => useContext(Ctx);
@@ -27,7 +28,8 @@ export function AuthProvider({ children }) {
     return null;
   }, []);
   const login = useCallback(async (username, password) => accept(await auth.login(username, password)), [accept]);
-  const logout = useCallback(() => { clearSession(); setMe(null); }, []);
+  // PLATFORM-022: the server ends its session first (best effort: signing out never fails because the call did), then the browser drops the token.
+  const logout = useCallback(() => { auth.logout().catch(() => {}); clearSession(); setMe(null); }, []);
 
   return <Ctx.Provider value={{ me, booting, login, accept, logout, can: (c) => can(me, c) }}>{children}</Ctx.Provider>;
 }
@@ -38,11 +40,39 @@ export function Can({ permission, children, fallback = null }) {
   return has(permission) ? children : fallback;
 }
 
+/** A-820: shown instead of every page while the account must replace its password (administrator reset, handed-over login). The server holds back all permissions until it is done. */
+function MustChangePassword() {
+  const { me, logout } = useAuth();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { await auth.changePassword(cur, next); logout(); window.location.assign('/#/login'); }
+    catch (x) { setErr(x?.message ?? 'The password was not changed.'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="login-wrap" role="main">
+      <Tile as="form" className="login" onSubmit={submit} aria-label="Replace your password">
+        <h2>Choose your own password</h2>
+        <p role="alert" data-testid="must-change">Hello {me?.displayName ?? me?.username}. The password you are using was set by someone else, so you must replace it before you can use the system. Nothing else is available until you do.</p>
+        <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
+        <label>New password<input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
+        {err && <p role="alert" className="err">{err}</p>}
+        <button className="btn primary" disabled={busy || !cur || !next}>{busy ? 'Saving…' : 'Change password'}</button>
+        <button type="button" className="btn ghost" onClick={logout}>Sign out</button>
+      </Tile>
+    </div>
+  );
+}
+
 export function RequireAuth({ children, permission }) {
   const { me, booting, can: has } = useAuth();
   const loc = useLocation();
   if (booting) return <div className="empty">Loading…</div>;
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (me.passwordChangeRequired) return <MustChangePassword />;
   if (permission && !has(permission)) {
     return <div className="content"><Errors title="Not permitted" errors={[`Your roles do not include ${permission}.`]} /></div>;
   }
@@ -97,20 +127,20 @@ export function Login() {
   if (codes) {
     return (
       <div className="login-wrap" role="main">
-        <div className="card login" role="region" aria-label="Recovery codes">
+        <Tile className="login" role="region" aria-label="Recovery codes">
           {head}
           <div className="alert ok">Multi-factor authentication is on for this account.</div>
           <p>Save these recovery codes now. Each works once if you lose your authenticator. They are not shown again.</p>
           <pre className="mono" data-testid="recovery-codes">{codes.join('\n')}</pre>
           <button className="btn primary" onClick={() => accept(pending)}>I have saved them, continue</button>
-        </div>
+        </Tile>
       </div>
     );
   }
   if (challenge?.enrolmentRequired) {
     return (
       <div className="login-wrap" role="main">
-        <form className="card login" onSubmit={confirm} aria-label="Set up multi-factor authentication">
+        <Tile as="form" className="login" onSubmit={confirm} aria-label="Set up multi-factor authentication">
           {head}
           <Errors errors={errors} title="Setup failed" />
           <p>Multi-factor authentication is required. Add this account to an authenticator app (Google Authenticator, Microsoft Authenticator, Authy, 1Password...), then enter the 6-digit code.</p>
@@ -123,14 +153,14 @@ export function Login() {
           <label>6-digit code<input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>
           <button className="btn primary" disabled={busy || !enrol || code.trim().length < 6}>{busy ? 'Checking…' : 'Turn on and sign in'}</button>
           <button type="button" className="btn ghost" onClick={restart}>Cancel</button>
-        </form>
+        </Tile>
       </div>
     );
   }
   if (challenge) {
     return (
       <div className="login-wrap" role="main">
-        <form className="card login" onSubmit={verify} aria-label="Verification code">
+        <Tile as="form" className="login" onSubmit={verify} aria-label="Verification code">
           {head}
           <Errors errors={errors} title="Verification failed" />
           <label>{useRecovery ? 'Recovery code' : 'Authenticator code (6 digits)'}
@@ -138,13 +168,13 @@ export function Login() {
           <button className="btn primary" disabled={busy || !code.trim()}>{busy ? 'Checking…' : 'Verify'}</button>
           <button type="button" className="btn ghost" onClick={() => { setUseRecovery(!useRecovery); setCode(''); setErrors([]); }}>{useRecovery ? 'Use authenticator code' : 'Use a recovery code'}</button>
           <button type="button" className="btn ghost" onClick={restart}>Back to sign in</button>
-        </form>
+        </Tile>
       </div>
     );
   }
   return (
     <div className="login-wrap" role="main">
-      <form className="card login" onSubmit={submit} aria-label="Sign in">
+      <Tile as="form" className="login" onSubmit={submit} aria-label="Sign in">
         {head}
         <Errors errors={errors} title="Sign-in failed" />
         {mode === 'oidc' && <div className="alert ok">This installation uses single sign-on. Sign in through your identity provider; the form below is for local accounts only.</div>}
@@ -158,7 +188,7 @@ export function Login() {
         <label>Username<input autoFocus autoComplete="username" value={u} onChange={(e) => setU(e.target.value)} /></label>
         <label>Password<input type="password" autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} /></label>
         <button className="btn primary" disabled={busy || !u || !p}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
+      </Tile>
     </div>
   );
 }
@@ -184,14 +214,14 @@ export function OidcCallback({ onDone }) {
   }, []);                                                   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="login-wrap" role="main">
-      <div className="card login" role="region" aria-label="Single sign-on">
+      <Tile className="login" role="region" aria-label="Single sign-on">
         {errors.length ? (
           <>
             <Errors errors={errors} title="Single sign-on failed" />
             <button className="btn primary" onClick={() => { window.history.replaceState(null, '', window.location.pathname); nav('/login', { replace: true }); onDone?.(); }}>Back to sign in</button>
           </>
         ) : <div className="empty">Signing you in…</div>}
-      </div>
+      </Tile>
     </div>
   );
 }

@@ -20,6 +20,13 @@ public class IamPermissions implements PermissionProvider {
     public static final String POLICY_READ = "iam.policy.read";
     public static final String POLICY_UPDATE = "iam.policy.update";
     public static final String ADMIN_CONSOLE = "admin.console.access";
+    /** Holders of a permission with one of these prefixes are external customers: MFA is always required for them, whatever the policy says (WP-13), and their session is short. */
+    public static final List<String> EXTERNAL_PERMISSION_PREFIXES = List.of("sd.portal.");
+
+    public static boolean isExternal(java.util.Collection<String> permissions) {
+        for (String p : permissions) for (String prefix : EXTERNAL_PERMISSION_PREFIXES) if (p.startsWith(prefix)) return true;
+        return false;
+    }
 
     @Override
     public List<PermissionDef> permissions() {

@@ -7,10 +7,22 @@ import ModuleShell from '../../docs/ModuleShell.jsx';
 import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { co } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
+import { a1Page } from '../a1/A1Reports.jsx';
+import { w3pActionPage } from '../w3/copsActions.jsx';
 import { AbcCostObjects, AbcExtras, ActualCosts, CostRunExtras, Forecast, HierarchyExtras, OrderExtras, PlanExtras, PlanTools, Profitability, VarianceDashboard } from './CoAnalytics.jsx';
 
+const CoActAnalysis = a1Page('co-activity-analysis'), CoActProposals = a1Page('co-activity-proposals'), CoCostReport = a1Page('co-cost-report'), CoBudgetHolder = a1Page('co-budget-holder');
+const CoOrderReport = a1Page('co-order-report'), CoPaRecon = a1Page('co-pa-reconciliation'), CoActualsExport = a1Page('co-actuals-export');
+const CoAvail = a1Page('co-availability'), CoAvailOrders = a1Page('co-availability-orders'), CoEstimatePrint = a1Page('co-estimate-print'), CoMultiYear = a1Page('co-multi-year'), CoPaTargets = a1Page('co-pa-targets');
+const CoAreas = a1Page('co-areas'), CoPlanPeriods = a1Page('co-plan-periods'), CoGroupRollup = a1Page('co-group-rollup'), CoStandardCheck = a1Page('co-standard-check'), CoPlanAllocation = a1Page('co-plan-allocation');
+const CoOverheadPreview = a1Page('co-overhead-preview'), CoEstimateComponents = a1Page('co-estimate-components'), CoPayrollPreview = a1Page('co-payroll-preview'), CoWipPreview = a1Page('co-wip-preview'), CoPriceChangePreview = a1Page('co-price-change-preview'), CoIcProposal = a1Page('co-ic-proposal'), CoPaReport = a1Page('co-pa-report');
+const CoPaTransfer = w3pActionPage('co-pa-transfer'), CoHierarchyCopy = w3pActionPage('co-hierarchy-copy'), CoHierarchyMass = w3pActionPage('co-hierarchy-mass-change');
+const Reconciliation = a1Page('reconciliation'), LineItems = a1Page('line-items'), PeriodReport = a1Page('period-report');
 const NAV = [
   ['/co/actuals', 'Cost-centre actuals report', 'co.actuals.read'],
+  ['/co/reconciliation', 'FI-CO reconciliation', 'co.reconciliation.read'],
+  ['/co/line-items', 'Cost-centre line items', 'co.lineitems.read'],
+  ['/co/period-report', 'Period report with plan', 'co.periodreport.read'],
   ['/co/variances', 'Production variances', 'co.variance.read'],
   ['/co/actual-costs', 'Actual cost per product', 'co.variance.read'],
   ['/co/abc-objects', 'Activity-based cost objects', 'co.actuals.read'],
@@ -28,6 +40,40 @@ const NAV = [
   ['/co/costrun', 'Costing runs', 'co.costrun.read'],
   ['/co/costestimate', 'Cost estimates', 'co.costestimate.read'],
   ['/co/ordersettlement', 'Order settlements', 'co.ordersettlement.read'],
+  ['/co/activity-analysis', 'Activity price analysis', 'co.activityprice.analyse'],
+  ['/co/activity-proposals', 'Proposed activity prices', 'co.activityprice.propose'],
+  ['/co/order-report', 'Internal order report', 'co.orderreport.read'],
+  ['/co/pa-reconciliation', 'Profitability against ledger', 'co.pareconciliation.read'],
+  ['/co/actuals-export', 'Actuals export (CSV)', 'co.actuals.export'],
+  ['/co/availability', 'Cost-centre availability', 'co.availability.read'],
+  ['/co/availability-orders', 'Internal order availability', 'co.availability.read'],
+  ['/co/multi-year', 'Plans of several years', 'co.multiyear.read'],
+  ['/co/pa-targets', 'Profitability against targets', 'co.patarget.read'],
+  ['/co/areas', 'Controlling areas', 'co.areas.read'],
+  ['/co/plan-periods', 'Plan by quarter or week', 'co.planperiods.read'],
+  ['/co/group-rollup', 'Plan and actual by group', 'co.grouprollup.read'],
+  ['/co/standard-check', 'Outside the standard hierarchy', 'co.grouprollup.read'],
+  ['/co/plan-allocation', 'Planned allocation', 'co.planallocation.run'],
+  ['/co/estimate-print', 'Print a cost estimate', 'co.costestimate.print'],
+  ['/co/actusage', 'Activity consumption', 'co.actusage.read'],
+  ['/co/cost-report', 'Cost report by element group', 'co.groupreport.read'],
+  ['/co/budget-holder', 'My cost centres', 'co.budgetholder.read'],
+  ['/co/pa-report', 'Profitability by operating concern', 'co.copa.read'],
+  ['/co/pa-transfer', 'Transfer facts to an operating concern', 'co.copa.transfer'],
+  ['/co/copa_line', 'Profitability lines', 'co.copa_line.read'],
+  ['/co/overhead-preview', 'Overhead to charge', 'co.overhead.read'],
+  ['/co/co_overhead_run', 'Overhead runs', 'co.co_overhead_run.read'],
+  ['/co/estimate-components', 'Cost components of an estimate', 'co.costcomponents.read'],
+  ['/co/payroll-preview', 'Payroll cost to transfer', 'co.payrollcost.read'],
+  ['/co/co_payroll_cost', 'Payroll cost transfers', 'co.co_payroll_cost.read'],
+  ['/co/wip-preview', 'Work in progress of orders', 'co.wip.read'],
+  ['/co/co_wip_run', 'WIP runs', 'co.co_wip_run.read'],
+  ['/co/price-change-preview', 'Standard price change on stock', 'co.pricechange.read'],
+  ['/co/co_price_change', 'Price change documents', 'co.co_price_change.read'],
+  ['/co/ic-proposal', 'Intercompany recharge proposal', 'co.icrecharge.read'],
+  ['/co/co_ic_recharge', 'Intercompany recharges', 'co.co_ic_recharge.read'],
+  ['/co/hierarchy-copy', 'Copy a hierarchy', 'co.hierarchy.copy'],
+  ['/co/hierarchy-mass-change', 'Change many hierarchy nodes', 'co.hierarchy.masschange'],
 ];
 const R = '/co';
 const money = (v) => showValue({ type: 'MONEY' }, v);
@@ -114,6 +160,36 @@ export default function CoApp() {
         <Route element={<ModuleShell title="Controlling (CO)" tag="Actuals, allocations, standard cost, variances" nav={NAV} />}>
           <Route index element={<Navigate to="actuals" replace />} />
           <Route path="actuals" element={<Actuals />} />
+          <Route path="reconciliation" element={<Reconciliation />} />
+          <Route path="line-items" element={<LineItems />} />
+          <Route path="period-report" element={<PeriodReport />} />
+          <Route path="activity-analysis" element={<CoActAnalysis />} />
+          <Route path="activity-proposals" element={<CoActProposals />} />
+          <Route path="cost-report" element={<CoCostReport />} />
+          <Route path="budget-holder" element={<CoBudgetHolder />} />
+          <Route path="order-report" element={<CoOrderReport />} />
+          <Route path="pa-reconciliation" element={<CoPaRecon />} />
+          <Route path="availability" element={<CoAvail />} />
+          <Route path="availability-orders" element={<CoAvailOrders />} />
+          <Route path="multi-year" element={<CoMultiYear />} />
+          <Route path="pa-targets" element={<CoPaTargets />} />
+          <Route path="areas" element={<CoAreas />} />
+          <Route path="plan-periods" element={<CoPlanPeriods />} />
+          <Route path="group-rollup" element={<CoGroupRollup />} />
+          <Route path="standard-check" element={<CoStandardCheck />} />
+          <Route path="plan-allocation" element={<CoPlanAllocation />} />
+          <Route path="estimate-print" element={<CoEstimatePrint />} />
+          <Route path="actuals-export" element={<CoActualsExport />} />
+          <Route path="pa-report" element={<CoPaReport />} />
+          <Route path="pa-transfer" element={<CoPaTransfer />} />
+          <Route path="overhead-preview" element={<CoOverheadPreview />} />
+          <Route path="estimate-components" element={<CoEstimateComponents />} />
+          <Route path="payroll-preview" element={<CoPayrollPreview />} />
+          <Route path="wip-preview" element={<CoWipPreview />} />
+          <Route path="price-change-preview" element={<CoPriceChangePreview />} />
+          <Route path="ic-proposal" element={<CoIcProposal />} />
+          <Route path="hierarchy-copy" element={<CoHierarchyCopy />} />
+          <Route path="hierarchy-mass-change" element={<CoHierarchyMass />} />
           <Route path="variances" element={<Variances />} />
           <Route path="actual-costs" element={<ActualCosts />} />
           <Route path="abc-objects" element={<AbcCostObjects />} />

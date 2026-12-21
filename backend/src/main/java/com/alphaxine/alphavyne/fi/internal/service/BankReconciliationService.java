@@ -1,6 +1,8 @@
 package com.alphaxine.alphavyne.fi.internal.service;
 
+import com.alphaxine.alphavyne.fi.api.FiA1;
 import com.alphaxine.alphavyne.fi.api.FiDocTypes;
+import com.alphaxine.alphavyne.fi.api.FiW1;
 import com.alphaxine.alphavyne.fi.internal.config.FiConfigKeys;
 import com.alphaxine.alphavyne.platform.common.PlatformException;
 import com.alphaxine.alphavyne.platform.common.records.Data;
@@ -36,7 +38,12 @@ public class BankReconciliationService {
     private final ConfigApi config;
     private final OrgDirectory org;
 
-    public BankReconciliationService(RecordStores stores, ConfigApi config, OrgDirectory org) { this.stores = stores; this.config = config; this.org = org; }
+    private final com.alphaxine.alphavyne.fi.internal.store.LedgerStore ledger;
+
+    public BankReconciliationService(RecordStores stores, ConfigApi config, OrgDirectory org) { this(stores, config, org, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public BankReconciliationService(RecordStores stores, ConfigApi config, OrgDirectory org, com.alphaxine.alphavyne.fi.internal.store.LedgerStore ledger) { this.stores = stores; this.config = config; this.org = org; this.ledger = ledger; }
 
     /** A posted document that moved the bank account and can be matched to a statement line. Amount is signed: positive = money in. */
     public record BookItem(String key, String kind, String number, String party, long amount, LocalDate date, String text) {}
@@ -47,6 +54,13 @@ public class BankReconciliationService {
 
     Doc beforeSave(Doc d) {
         if (org.companyCurrency(d.companyCode()).isEmpty()) throw new PlatformException.Invalid("Company code " + d.companyCode() + " is not set up in Finance.");
+        if (config.bool(FiA1.CFG_BANK_REQUIRE_MASTER, "*")) {
+            String gl = Data.str(d.data(), "bankAccount");
+            Doc master = store().list(RecordStore.Query.of("ref." + FiA1.BANK_ACCOUNT).status("ACTIVE").limit(2000)).stream()
+                    .filter(m -> d.companyCode().equals(Data.str(m.data(), "companyCode")) && gl != null && gl.equals(Data.str(m.data(), "glAccount"))).findFirst().orElse(null);
+            if (master == null) throw new PlatformException.Invalid("Account " + gl + " is not a bank account of company " + d.companyCode() + " in the bank account master (Finance, Bank accounts); fi.bank.require_master is on.");
+            if (!d.currency().equals(Data.str(master.data(), "currency"))) throw new PlatformException.Invalid("The statement is in " + d.currency() + " but bank account " + master.number() + " is in " + Data.str(master.data(), "currency") + ".");
+        }
         return d;
     }
 
@@ -55,6 +69,7 @@ public class BankReconciliationService {
             case "import" -> importStatement(d);
             case "automatch" -> autoMatch(d);
             case "match" -> manualMatch(d, (int) Data.lng(params, "line"), Data.str(params, "item"), by);
+            case "clear" -> clearItems(d, (int) Data.lng(params, "line"), Data.str(params, "items"), by);
             case "unmatch" -> unmatch(d, (int) Data.lng(params, "line"));
             case "park" -> park(d, (int) Data.lng(params, "line"), Data.str(params, "reason"), by);
             case "reconcile" -> reconcile(d);
@@ -77,6 +92,10 @@ public class BankReconciliationService {
     private Doc importStatement(Doc d) {
         String text = Data.str(d.data(), "statementText");
         if (text == null) throw new PlatformException.Invalid("Paste the statement lines (date,reference,description,amount).");
+        String head = text.stripLeading();
+        if (head.startsWith(":20:") || head.startsWith("{1:") || head.startsWith("<?xml") || head.startsWith("<Document") || head.startsWith("01,")) {
+            throw new PlatformException.Invalid("This looks like an MT940, BAI2 or CAMT.053 file. The pilot imports only the bank-neutral CSV (date,reference,description,amount); an MT940 parser is a Phase 1.5 item (approval A-28).");
+        }
         List<Map<String, Object>> parsed = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         int n = 0;
@@ -147,9 +166,14 @@ public class BankReconciliationService {
         Set<String> used = new LinkedHashSet<>();
         for (Doc o : store().list(RecordStore.Query.of(FiDocTypes.BANKSTMT).company(company).limit(500))) {
             if (o.number().equals(exceptNumber)) continue;
-            for (Map<String, Object> l : lines(o)) if ("MATCHED".equals(l.get("status"))) used.add(String.valueOf(l.get("item")));
+            for (Map<String, Object> l : lines(o)) if ("MATCHED".equals(l.get("status"))) addItems(used, l);
         }
         return used;
+    }
+
+    private static void addItems(Set<String> used, Map<String, Object> l) {
+        used.add(String.valueOf(l.get("item")));
+        if (l.get("items") instanceof List<?> many) for (Object k : many) used.add(String.valueOf(k));
     }
 
     private static boolean taken(String key, Set<String> used) { return used.stream().anyMatch(u -> overlaps(key, u)); }
@@ -161,7 +185,7 @@ public class BankReconciliationService {
         List<BookItem> book = bookItems(d.companyCode(), d.currency());
         Set<String> used = used(d.companyCode(), d.number());
         List<Map<String, Object>> ls = lines(d);
-        for (Map<String, Object> l : ls) if ("MATCHED".equals(l.get("status"))) used.add(String.valueOf(l.get("item")));
+        for (Map<String, Object> l : ls) if ("MATCHED".equals(l.get("status"))) addItems(used, l);
         long matched = 0, ambiguous = 0;
         for (Map<String, Object> l : ls) {
             if (!"OPEN".equals(l.get("status"))) continue;
@@ -181,7 +205,155 @@ public class BankReconciliationService {
                 l.put("hint", "Ambiguous: " + Math.max(pick.size(), byRef.size()) + " book documents fit; choose one by hand."); ambiguous++;
             } else l.put("hint", "No posted receipt or payment with this amount near " + date + ".");
         }
-        return d.put("stmtLines", ls).put("lastAutoMatch", Data.mapOf("matched", matched, "ambiguous", ambiguous, "toleranceDays", days));
+        long glMatched = config.bool(FiW1.CFG_BANK_GL_ITEMS, d.companyCode()) ? glItemMatching(d, ls, used, days) : 0;
+        long ruled = config.bool(FiA1.CFG_BANK_EXTENDED, "*") ? extendedMatching(d, ls, days) : 0;
+        Doc out = d.put("stmtLines", ls).put("lastAutoMatch", Data.mapOf("matched", matched, "ambiguous", ambiguous, "toleranceDays", days, "parkedByRule", ruled));
+        return glMatched == 0 ? out : out.put("lastAutoMatch", Data.mapOf("matched", matched, "ambiguous", ambiguous, "toleranceDays", days, "parkedByRule", ruled, "matchedToGlItems", glMatched));
+    }
+
+    /**
+     * FI-095, behind fi.bank.extended_matching: lines still open after the document matching are checked against the customer's matching rules (text in the description, direction) and against the
+     * other bank accounts of the company (an own transfer shows as an equal and opposite line within the tolerance). A hit PARKS the line with the rule's reason and category; nothing is matched
+     * to a document and nothing is ever posted, so the books are exactly what they were.
+     */
+    private long extendedMatching(Doc d, List<Map<String, Object>> ls, long days) {
+        List<Doc> rules = store().list(RecordStore.Query.of("ref." + FiA1.BANK_MATCH_RULE).status("ACTIVE").limit(1000));
+        List<Doc> others = new ArrayList<>();
+        for (Doc o : store().list(RecordStore.Query.of(FiDocTypes.BANKSTMT).company(d.companyCode()).limit(500)))
+            if (!o.number().equals(d.number()) && !"DRAFT".equals(o.status()) && !"CANCELLED".equals(o.status()) && !Data.str(d.data(), "bankAccount").equals(Data.str(o.data(), "bankAccount"))) others.add(o);
+        long parked = 0;
+        for (Map<String, Object> l : ls) {
+            if (!"OPEN".equals(l.get("status"))) continue;
+            long amount = Data.lng(l, "amount");
+            LocalDate date = LocalDate.parse(Data.str(l, "date"));
+            String hay = (Data.str(l, "reference") + " " + Data.str(l, "description")).toLowerCase(Locale.ROOT);
+            String parkReason = null;
+            for (Doc o : others) {
+                for (Map<String, Object> x : lines(o))
+                    if (Data.lng(x, "amount") == -amount && Math.abs(ChronoUnit.DAYS.between(LocalDate.parse(Data.str(x, "date")), date)) <= days) { parkReason = "Own transfer: the opposite line is on statement " + o.number() + " (bank account " + Data.str(o.data(), "bankAccount") + ", line " + x.get("n") + ")."; break; }
+                if (parkReason != null) break;
+            }
+            if (parkReason == null) for (Doc r : rules) {
+                String dir = Data.str(r.data(), "direction") == null ? "ANY" : Data.str(r.data(), "direction");
+                if (("IN".equals(dir) && amount < 0) || ("OUT".equals(dir) && amount > 0)) continue;
+                if (hay.contains(Data.str(r.data(), "contains").toLowerCase(Locale.ROOT))) { parkReason = Data.str(r.data(), "reason") + " [" + Data.str(r.data(), "category") + ", rule " + r.number() + "]"; break; }
+            }
+            if (parkReason != null) { l.put("status", "PARKED"); l.put("reason", parkReason); l.put("matchedBy", "rule"); l.remove("hint"); parked++; }
+        }
+        return parked;
+    }
+
+
+    // ---- FI-095: clearing against G/L items --------------------------------------------------------------------------------------------
+
+    /** The G/L postings on the statement's bank account that neither a receipt nor a payment run explains, signed (debit minus credit, money in positive). Empty unless fi.bank.gl_item_matching is on. Reads only. */
+    public List<BookItem> glItems(String company, String bankAccount, String currency) {
+        List<BookItem> out = new ArrayList<>();
+        if (ledger == null || bankAccount == null || !config.bool(FiW1.CFG_BANK_GL_ITEMS, company)) return out;
+        Set<String> explained = new LinkedHashSet<>();
+        for (Doc r : store().list(RecordStore.Query.of(FiDocTypes.CUSTRECEIPT).company(company).status("POSTED").limit(5000))) if (Data.str(r.data(), "fiNumber") != null) explained.add(Data.str(r.data(), "fiNumber"));
+        for (Doc run : store().list(RecordStore.Query.of(FiDocTypes.PAYRUN).company(company).status("POSTED").limit(5000))) {
+            if (Data.str(run.data(), "fiNumber") != null) explained.add(Data.str(run.data(), "fiNumber"));
+            if (run.data().get("paid") instanceof List<?> paid) for (Object o : paid) { @SuppressWarnings("unchecked") Map<String, Object> p = (Map<String, Object>) o; if (Data.str(p, "fiNumber") != null) explained.add(Data.str(p, "fiNumber")); }
+        }
+        Map<String, String> reversals = ledger.reversals(company);
+        for (String n : new ArrayList<>(explained)) if (reversals.get(n) != null) explained.add(reversals.get(n));
+        for (var e : ledger.entries(company)) {
+            if (explained.contains(e.number()) || (currency != null && !currency.equals(e.localCurrency()))) continue;
+            int i = 0;
+            for (var l : e.lines()) {
+                i++;
+                if (!bankAccount.equals(l.account())) continue;
+                long amt = l.debit() - l.credit();
+                if (amt == 0) continue;
+                out.add(new BookItem("GL:" + e.number() + "#" + i, "GL", e.number(), l.partner(), amt, e.date(), nz(e.narration()) + " " + nz(e.reference()) + " " + nz(l.memo())));
+            }
+        }
+        return out;
+    }
+
+    /** Book items a statement line can be matched to: receipts and payments, plus the unexplained G/L postings of the bank account when the switch is on. */
+    List<BookItem> allItems(Doc d) {
+        List<BookItem> all = new ArrayList<>(bookItems(d.companyCode(), d.currency()));
+        all.addAll(glItems(d.companyCode(), Data.str(d.data(), "bankAccount"), d.currency()));
+        return all;
+    }
+
+    private static boolean mentions(String hay, BookItem b) {
+        if (hay.contains(b.number().toLowerCase(Locale.ROOT))) return true;
+        for (String t : b.text().toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) if (t.length() >= 6 && hay.contains(t)) return true;
+        return false;
+    }
+
+    /**
+     * Lines still open after the document matching are matched to G/L postings of the bank account: one posting of the same amount within the date tolerance when it is the only one (or the only one the line text
+     * names), else a group of postings that the text names and that add up to the line. Ambiguity is never resolved by guessing. Nothing is posted.
+     */
+    private long glItemMatching(Doc d, List<Map<String, Object>> ls, Set<String> used, long days) {
+        List<BookItem> gl = glItems(d.companyCode(), Data.str(d.data(), "bankAccount"), d.currency());
+        long n = 0;
+        for (Map<String, Object> l : ls) {
+            if (!"OPEN".equals(l.get("status"))) continue;
+            long amount = Data.lng(l, "amount");
+            LocalDate date = LocalDate.parse(Data.str(l, "date"));
+            String hay = (Data.str(l, "reference") + " " + Data.str(l, "description")).toLowerCase(Locale.ROOT);
+            List<BookItem> near = gl.stream().filter(b -> !taken(b.key(), used) && Math.abs(ChronoUnit.DAYS.between(b.date(), date)) <= days).toList();
+            List<BookItem> same = near.stream().filter(b -> b.amount() == amount).toList();
+            List<BookItem> named = same.stream().filter(b -> mentions(hay, b)).toList();
+            List<BookItem> pick = named.size() == 1 ? named : named.isEmpty() ? same : List.of();
+            if (pick.size() == 1) {
+                l.put("status", "MATCHED"); l.put("item", pick.get(0).key()); l.put("rule", named.size() == 1 ? "GL_REFERENCE" : "GL_AMOUNT_DATE"); l.put("matchedBy", "auto"); l.remove("hint");
+                used.add(pick.get(0).key()); n++; continue;
+            }
+            if (same.size() > 1) { l.put("hint", "Ambiguous: " + same.size() + " G/L postings of the bank account fit; choose one by hand."); continue; }
+            List<BookItem> group = near.stream().filter(b -> mentions(hay, b)).toList();
+            if (group.size() >= 2 && group.size() <= 8) {
+                List<BookItem> found = null; int hits = 0;
+                for (int mask = 1; mask < (1 << group.size()); mask++) {
+                    if (Integer.bitCount(mask) < 2) continue;
+                    long sum = 0;
+                    for (int i = 0; i < group.size(); i++) if ((mask & (1 << i)) != 0) sum += group.get(i).amount();
+                    if (sum == amount) { hits++; found = new ArrayList<>(); for (int i = 0; i < group.size(); i++) if ((mask & (1 << i)) != 0) found.add(group.get(i)); }
+                }
+                if (hits == 1) {
+                    List<String> keys = found.stream().map(BookItem::key).toList();
+                    l.put("status", "MATCHED"); l.put("item", keys.get(0)); l.put("items", keys); l.put("rule", "GL_GROUP"); l.put("matchedBy", "auto"); l.remove("hint");
+                    used.addAll(keys); n++;
+                } else if (hits > 1) l.put("hint", "Ambiguous: " + hits + " groups of G/L postings add up to this line; clear it by hand.");
+            }
+        }
+        return n;
+    }
+
+    /** Clears one statement line against several book items at once (a lump sum for several postings); the items must add up exactly to the line and none may be matched elsewhere. */
+    private Doc clearItems(Doc d, int n, String items, Principal by) {
+        if (items == null || items.isBlank()) throw new PlatformException.Invalid("Give the book items, separated by commas, for example GL:JV/26-27/000004#2,GL:JV/26-27/000005#1.");
+        List<String> keys = new ArrayList<>();
+        for (String k : items.split(",")) if (!k.isBlank() && !keys.contains(k.trim())) keys.add(k.trim());
+        List<Map<String, Object>> ls = lines(d);
+        Map<String, Object> l = line(ls, n);
+        if (!"OPEN".equals(l.get("status"))) throw new PlatformException.Conflict("Line " + n + " is already " + l.get("status") + "; unmatch it first.");
+        Set<String> used = used(d.companyCode(), d.number());
+        for (Map<String, Object> x : ls) if ("MATCHED".equals(x.get("status"))) addItems(used, x);
+        List<BookItem> all = allItems(d);
+        long sum = 0;
+        for (String k : keys) {
+            BookItem b = all.stream().filter(x -> x.key().equals(k)).findFirst().orElseThrow(() -> new PlatformException.Invalid(k + " is not a posted receipt, payment or (with fi.bank.gl_item_matching on) an unexplained G/L posting of the bank account."));
+            if (taken(k, used)) throw new PlatformException.Conflict(k + " is already matched to another statement line.");
+            sum += b.amount();
+        }
+        if (sum != Data.lng(l, "amount")) throw new PlatformException.Invalid("The items add up to " + sum + " but the statement line is " + Data.lng(l, "amount") + " (minor units). Clear what adds up and park the rest with a reason.");
+        l.put("status", "MATCHED"); l.put("item", keys.get(0)); if (keys.size() > 1) l.put("items", keys); l.put("rule", "MANUAL_GROUP"); l.put("matchedBy", by.username()); l.remove("hint");
+        return d.put("stmtLines", ls);
+    }
+
+    /** G/L postings of a statement's bank account not on any statement line yet (the book side of the reconciliation that no receipt or payment run explains). */
+    public List<Map<String, Object>> glOutstanding(String company, String bankAccount) {
+        String currency = org.companyCurrency(company).orElseThrow(() -> new PlatformException.Invalid("Company code " + company + " is not set up in Finance."));
+        Set<String> used = used(company, null);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (BookItem b : glItems(company, bankAccount, currency)) if (!taken(b.key(), used)) out.add(Data.mapOf("item", b.key(), "entry", b.number(), "amount", b.amount(), "date", String.valueOf(b.date()), "text", b.text().trim()));
+        return out;
     }
 
     /** A run and its vendor payments are two views of the same money: when every candidate overlaps, take the vendor payment if the text names the vendor, else the whole run. */
@@ -205,8 +377,8 @@ public class BankReconciliationService {
         Map<String, Object> l = line(ls, n);
         if (!"OPEN".equals(l.get("status"))) throw new PlatformException.Conflict("Line " + n + " is already " + l.get("status") + "; unmatch it first.");
         Set<String> used = used(d.companyCode(), d.number());
-        for (Map<String, Object> x : ls) if ("MATCHED".equals(x.get("status"))) used.add(String.valueOf(x.get("item")));
-        BookItem b = bookItems(d.companyCode(), d.currency()).stream().filter(x -> x.key().equals(key)).findFirst()
+        for (Map<String, Object> x : ls) if ("MATCHED".equals(x.get("status"))) addItems(used, x);
+        BookItem b = allItems(d).stream().filter(x -> x.key().equals(key)).findFirst()
                 .orElseThrow(() -> new PlatformException.Invalid(key + " is not a posted receipt or payment of company " + d.companyCode() + " in " + d.currency() + "."));
         if (taken(key, used)) throw new PlatformException.Conflict(key + " is already matched to another statement line.");
         if (b.amount() != Data.lng(l, "amount")) throw new PlatformException.Invalid("The amounts differ: statement line " + Data.lng(l, "amount") + ", book document " + b.amount() + " (minor units). Park the line instead and explain the difference.");
@@ -218,7 +390,7 @@ public class BankReconciliationService {
         List<Map<String, Object>> ls = lines(d);
         Map<String, Object> l = line(ls, n);
         if ("OPEN".equals(l.get("status"))) throw new PlatformException.Conflict("Line " + n + " is not matched or parked.");
-        l.put("status", "OPEN"); l.remove("item"); l.remove("rule"); l.remove("matchedBy"); l.remove("reason");
+        l.put("status", "OPEN"); l.remove("item"); l.remove("items"); l.remove("rule"); l.remove("matchedBy"); l.remove("reason");
         return d.put("stmtLines", ls);
     }
 

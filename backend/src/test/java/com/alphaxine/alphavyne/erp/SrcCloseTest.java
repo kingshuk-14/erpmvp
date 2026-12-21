@@ -92,7 +92,7 @@ class SrcCloseTest {
         SourcingJobs.RiskRefresh job = new SourcingJobs.RiskRefresh(jobs);
         assertEquals("src-risk-refresh", job.name());
         assertTrue(job.interval().toHours() <= 24, "refreshed at least daily");
-        JobScheduler s = new JobScheduler(new InMemoryClusterLock(), List.of(job), false, "src-risk-refresh");
+        JobScheduler s = new JobScheduler(new InMemoryClusterLock(), List.of(job), false, "src-risk-refresh", List.of());
         assertEquals(JobScheduler.Outcome.RAN, s.tick("src-risk-refresh"));
         assertEquals("LOW", Data.str(e.srcKit.performance().latestRisk(v).orElseThrow().data(), "tier"));
         e.engine.update("src", SrcDocTypes.SUPPROFILE, prof.number(), Data.mapOf("vendor", v, "country", "XX", "financialScore", 0, "esgScore", 0, "complianceFlag", true), null, null, e.user);

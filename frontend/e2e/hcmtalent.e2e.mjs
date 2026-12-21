@@ -1,9 +1,12 @@
-// Browser end-to-end of HCM talent screens: feedback, review cycle with calibration and 9-box, succession, course session and enrolment, compensation cycle, shift roster (demo data; no payroll). Run against the dev harness (restart it first):
+// Browser end-to-end of HCM talent screens: feedback, review cycle with calibration and 9-box, succession, course session and enrolment, compensation cycle, shift roster (demo data; no payroll). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node hcmtalent.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -217,8 +220,8 @@ await step('HR: a succession plan with a ready-now successor makes the position 
 await step('HR: schedules a session with two seats, enrols the employee through the form, records completion with a score', async () => {
   await go('/hcm/session/new');
   await sf('Course', 'E2E-SAP');
-  await f('Start').fill('2026-12-01');
-  await f('End').fill('2026-12-02');
+  await f('Start').fill(D(0));
+  await f('End').fill(D(1));
   await f('Seats').fill('2');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('heading', { name: /Course session CSN-/ }).waitFor();
@@ -243,7 +246,7 @@ await step('HR: opens a compensation cycle; the manager worksheet is submitted, 
   await setField('Company code', '1000');
   await setField('Currency', 'INR');
   await f('Merit budget').fill('300');
-  await f('Increases effective').fill('2026-12-01');
+  await f('Increases effective').fill(D(7));
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('heading', { name: /Compensation cycle CC-/ }).waitFor();
   CC = (await page.getByRole('heading', { name: /CC-/ }).innerText()).split(' ').pop();
@@ -273,11 +276,11 @@ await step('HR: opens a compensation cycle; the manager worksheet is submitted, 
 await step('HR: a weekly roster is saved with a line and published; a shift needing an unheld certification is refused', async () => {
   must(await ref('COURSE', 'E2E-CERT', { name: 'Safety cert (e2e demo)', delivery: 'SELF_PACED', certification: true, validityMonths: 12 }), 'course');
   must(await ref('SHIFT', 'E2E-NIGHT', { name: 'Night (e2e demo)', startTime: '22:00', endTime: '06:00', requiredCourse: 'E2E-CERT' }), 'night');
-  const ok1 = must(await api('/api/hcm/docs/ROSTER', 'POST', { header: { companyCode: '1000', costCentre: 'CC1000', weekStart: '2026-12-07' }, lines: [{ date: '2026-12-08', shift: 'E2E-DAY', employee: WORKER }] }), 'roster ok').number;
+  const ok1 = must(await api('/api/hcm/docs/ROSTER', 'POST', { header: { companyCode: '1000', costCentre: 'CC1000', weekStart: M(0) }, lines: [{ date: M(1), shift: 'E2E-DAY', employee: WORKER }] }), 'roster ok').number;
   await go('/hcm/roster/' + ok1);
   await action('Publish');
   await page.getByText(/Publish: done\./).waitFor();
-  const bad1 = await api('/api/hcm/docs/ROSTER', 'POST', { header: { companyCode: '1000', costCentre: 'CC1000', weekStart: '2026-12-14' }, lines: [{ date: '2026-12-15', shift: 'E2E-NIGHT', employee: WORKER }] });
+  const bad1 = await api('/api/hcm/docs/ROSTER', 'POST', { header: { companyCode: '1000', costCentre: 'CC1000', weekStart: M(7) }, lines: [{ date: M(8), shift: 'E2E-NIGHT', employee: WORKER }] });
   expect(bad1.status === 422 && JSON.stringify(bad1.body).includes('E2E-CERT'), 'a roster line without the certification is refused: ' + JSON.stringify(bad1));
 });
 await logout();

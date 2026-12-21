@@ -1,5 +1,6 @@
 package com.alphaxine.alphavyne.fi.internal.web;
 
+import com.alphaxine.alphavyne.fi.api.FiA1;
 import com.alphaxine.alphavyne.fi.api.FiPermissions;
 import com.alphaxine.alphavyne.fi.internal.domain.Account;
 import com.alphaxine.alphavyne.fi.internal.domain.AccountType;
@@ -50,8 +51,10 @@ public class FinanceController {
     // ---- request / response shapes -----------------------------------------------------------
 
     public record AccountView(String code, String name, AccountType type, boolean group, String parent, boolean active,
-                              Map<String, String> map, String reconType, Boolean assigned) {
-        static AccountView of(Account a, Set<String> assigned) {
+                              Map<String, String> map, String reconType, Boolean assigned, Boolean deletionFlag) {
+        static AccountView of(Account a, Set<String> assigned) { return of(a, assigned, null); }
+
+        static AccountView of(Account a, Set<String> assigned, Set<String> flagged) {
             Map<String, String> map = null;
             if (!a.group()) {
                 map = new LinkedHashMap<>();
@@ -59,7 +62,7 @@ public class FinanceController {
                 map.put("US_GAAP", a.gaapLine());
             }
             return new AccountView(a.code(), a.name(), a.type(), a.group(), a.parent(), a.active(), map, a.reconType(),
-                    assigned == null ? null : assigned.contains(a.code()));
+                    assigned == null ? null : assigned.contains(a.code()), flagged == null ? null : flagged.contains(a.code()));
         }
     }
 
@@ -78,12 +81,14 @@ public class FinanceController {
 
     public record AssignRequest(List<String> accounts) {}
 
-    public record LineRequest(String account, Long debit, Long credit, String memo, String currency, BigDecimal rate, String partner) {}
+    public record LineRequest(String account, Long debit, Long credit, String memo, String currency, BigDecimal rate, String partner, com.alphaxine.alphavyne.fi.api.LineDimensions dimensions) {}
 
     public record PostEntryRequest(String companyCode, LocalDate date, EntryType type, EntryScope scope, String narration,
                                    String reference, List<LineRequest> lines) {}
 
-    public record ReverseRequest(String companyCode, String number, LocalDate date, String reason) {}
+    public record ReverseRequest(String companyCode, String number, LocalDate date, String reason, String reasonCode) {
+        public ReverseRequest(String companyCode, String number, LocalDate date, String reason) { this(companyCode, number, date, reason, null); }
+    }
 
     public record StatusRequest(String companyCode, PeriodStatus status) {}
 
@@ -99,9 +104,11 @@ public class FinanceController {
     private final CompanyService companies;
 
     private final com.alphaxine.alphavyne.fi.internal.service.JournalRequestService journals;
+    private final com.alphaxine.alphavyne.fi.internal.service.ReversalService reversals;
 
     public FinanceController(LedgerService ledger, ReportService reports, LedgerStore store, CompanyService companies,
-                             com.alphaxine.alphavyne.fi.internal.service.JournalRequestService journals) {
+                             com.alphaxine.alphavyne.fi.internal.service.JournalRequestService journals, com.alphaxine.alphavyne.fi.internal.service.ReversalService reversals) {
+        this.reversals = reversals;
         this.journals = journals;
         this.ledger = ledger;
         this.reports = reports;
@@ -153,7 +160,8 @@ public class FinanceController {
         Set<String> assigned = null;
         if (company != null && !company.isBlank()) assigned = store.assignedAccounts(CompanyScope.require(company));
         Set<String> a = assigned;
-        return store.accounts().stream().map(x -> AccountView.of(x, a)).toList();
+        Set<String> flagged = store.deletionFlagged();
+        return store.accounts().stream().map(x -> AccountView.of(x, a, flagged)).toList();
     }
 
     @PostMapping("/accounts")
@@ -164,6 +172,17 @@ public class FinanceController {
         Map<String, String> m = req.map() == null ? Map.of() : req.map();
         Account a = ledger.addAccount(new NewAccount(req.code(), req.name(), m.get("IND_AS"), m.get("US_GAAP"), req.reconType()), company, CurrentUser.username());
         return AccountView.of(a, null);
+    }
+
+    public record AccountUpdateRequest(String name, Map<String, String> map, Boolean active, Boolean deletionFlag) {}
+
+    /** FI-012: rename, remap to the reporting lines, block or unblock for posting, flag for deletion. Nothing is posted and nothing is deleted. */
+    @PutMapping("/accounts/{code}")
+    @RequirePermission(FiA1.P_ACCOUNT_UPDATE)
+    public AccountView updateAccount(@PathVariable("code") String code, @RequestBody AccountUpdateRequest req) {
+        Map<String, String> m = req.map() == null ? Map.of() : req.map();
+        Account a = ledger.updateAccount(code, new LedgerService.AccountChange(req.name(), m.get("IND_AS"), m.get("US_GAAP"), req.active(), req.deletionFlag()), CurrentUser.username());
+        return AccountView.of(a, null, store.deletionFlagged());
     }
 
     // ---- periods -------------------------------------------------------------------------------------------------
@@ -207,7 +226,7 @@ public class FinanceController {
         journals.assertDirectPostingAllowed(req.companyCode());
         List<Draft.DraftLine> lines = req.lines() == null ? List.of() : req.lines().stream()
                 .map(l -> l == null ? new Draft.DraftLine(null, null, null, null)
-                        : new Draft.DraftLine(l.account(), l.debit(), l.credit(), l.memo(), l.currency(), l.rate(), l.partner()))
+                        : new Draft.DraftLine(l.account(), l.debit(), l.credit(), l.memo(), l.currency(), l.rate(), l.partner(), l.dimensions()))
                 .toList();
         // reversalOf is never taken from the client: reversals go through /entries/reverse only.
         Draft draft = new Draft(req.companyCode(), req.date(), req.type(), req.scope(), req.narration(), req.reference(), lines, null);
@@ -220,7 +239,7 @@ public class FinanceController {
     public EntryView reverse(@RequestBody ReverseRequest req) {
         CompanyScope.require(req.companyCode());
         journals.assertDirectPostingAllowed(req.companyCode());
-        return EntryView.of(ledger.reverse(req.companyCode(), req.number(), req.date(), req.reason(), CurrentUser.username()), null);
+        return EntryView.of(reversals.reverse(req.companyCode(), req.number(), req.date(), req.reasonCode(), req.reason(), CurrentUser.username()), null);
     }
 
     // ---- reports ---------------------------------------------------------------------------------------------------

@@ -18,6 +18,13 @@
   --shell-h: 56px; --nav-w: 264px; --nav-w-collapsed: 64px; --content-max: 1440px;
   /* density: cozy */
   --control-h: 36px; --row-h: 44px; --cell-py: 10px; --cell-px: 12px; --card-pad: 20px;
+  /* tile standard (docs/UI_GUIDE.md, 'Tile standard'): every tile, KPI, module and chart card reads only these */
+  --tile-gap: var(--s-4); --tile-pad: var(--card-pad); --tile-pad-dense: var(--s-3);
+  --tile-radius: var(--r-lg); --tile-border-w: 1px; --tile-border: var(--border); --tile-shadow: var(--e1); --tile-shadow-hover: var(--e2);
+  --tile-icon: 40px; --tile-title-fs: var(--fs-base); --tile-title-lh: 1.3; --tile-title-lines: 2;
+  --tile-value-fs: var(--fs-xl); --tile-value-h: 2rem; --tile-micro-fs: var(--fs-lg); --tile-micro-h: 1.75rem;
+  --tile-sub-fs: var(--fs-xs); --tile-sub-lh: 1.5; --tile-head-h: 1.5rem; --tile-body-min: 160px; --tile-stripe: 3px;
+  --tile-min-stat: 14rem; --tile-min-module: 16rem; --tile-min-chart: 15rem; --tile-min-mini: 9.5rem;
 
   /* neutral surfaces and text (WCAG AA: text 4.5:1, large text and UI 3:1) */
   --bg: #f3f5f8; --surface: #ffffff; --surface-2: #f8f9fb; --surface-3: #edf0f4; --surface-inverse: #1a2332;
@@ -80,7 +87,7 @@
     --series-neutral: #7b8799; --seq-1: #16283f; --seq-2: #1d4478; --seq-3: #2a67b8; --seq-4: #338ced; --seq-5: #8cc0f6;
   }
 }
-:root[data-density="compact"] { --control-h: 28px; --row-h: 32px; --cell-py: 5px; --cell-px: 10px; --card-pad: 14px; --fs-base: 0.8125rem; }
+:root[data-density="compact"] { --control-h: 28px; --row-h: 32px; --cell-py: 5px; --cell-px: 10px; --card-pad: 14px; --fs-base: 0.8125rem; --tile-gap: var(--s-3); --tile-pad-dense: var(--s-2); --tile-value-fs: var(--fs-lg); --tile-value-h: 1.75rem; }
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-fast: 0.01ms; --dur: 0.01ms; --dur-slow: 0.01ms; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; }

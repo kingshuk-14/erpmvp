@@ -79,6 +79,31 @@ public class MmController {
         return invoices.view(iv);
     }
 
+    /**
+     * Invoice review queue (FI-002): every draft and blocked vendor invoice the caller may see with its current three-way match, oldest first. Read-only; the actions (post, block,
+     * release, reject) are the document's own transitions and keep their permissions and approval chain.
+     */
+    @GetMapping("/invoice-review")
+    @RequirePermission(MmPermissions.MATCH_READ)
+    public Map<String, Object> invoiceReview(@RequestParam(name = "company", required = false) String company) {
+        Principal p = CurrentUser.require();
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        long blocked = 0, clean = 0, different = 0, broken = 0, blockedGross = 0;
+        for (String st : List.of("BLOCKED", "DRAFT")) {
+            for (Doc iv : engine.list("mm", MmDocTypes.IV, com.alphaxine.alphavyne.platform.common.records.RecordStore.Query.of(MmDocTypes.IV).status(st).limit(500), p)) {
+                if (company != null && !company.isBlank() && !company.equals(iv.companyCode())) continue;
+                Map<String, Object> r = invoices.reviewRow(iv);
+                rows.add(r);
+                if ("BLOCKED".equals(st)) { blocked++; blockedGross += iv.amount(); }
+                if (r.get("error") != null) broken++; else if (Boolean.TRUE.equals(r.get("clean"))) clean++; else different++;
+            }
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("rows", rows); out.put("blocked", blocked); out.put("blockedGross", blockedGross); out.put("clean", clean); out.put("withDifferences", different); out.put("cannotMatch", broken);
+        out.put("note", "A review queue: nothing is posted here. Post, block, release and reject are the invoice's own actions and keep their permissions and approval chain. OCR capture is not part of the product (A-407).");
+        return out;
+    }
+
     @PostMapping("/orders/from-requisition")
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(MmPermissions.CREATE_FROM)

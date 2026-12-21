@@ -104,4 +104,25 @@ class StatementsDepthTest {
         assertEquals(onStatement, ppe.total());
         assertThrows(LedgerException.class, () -> env.reports.drillDown(C, Ledger.IND_AS, "NOPE", APR, SEP));
     }
+
+    private void postScoped(String date, String dr, String cr, long amt, EntryScope scope) {
+        env.ledger.post(new Draft(C, LocalDate.parse(date), EntryType.ADJUSTING, scope, "adj " + scope, "", List.of(new Draft.DraftLine(dr, amt, null, ""), new Draft.DraftLine(cr, null, amt, "")), null), "u");
+    }
+
+    @Test void indAsAndUsGaapReconcileOverOnePostingSetAndTheExportCarriesTheCaSignOffBlock() {
+        seed();
+        postScoped("2026-09-15", "540100", "110900", 25_000, EntryScope.IND_AS);    // extra depreciation under Ind AS only
+        postScoped("2026-09-16", "520100", "160200", 7_000, EntryScope.US_GAAP);    // a US GAAP only expense
+        ReportService.LedgerReconciliation r = env.reports.ledgerReconciliation(C, APR, SEP);
+        assertTrue(r.reconciled() && r.indAsBalanced() && r.usGaapBalanced() && r.agreesToTrialBalances(), "both ledgers balance and agree to their trial balances");
+        ReportService.LedgerReconRow dep = r.rows().stream().filter(x -> x.code().equals("540100")).findFirst().orElseThrow();
+        assertEquals(40_000, dep.common()); assertEquals(25_000, dep.indAsOnly()); assertEquals(0, dep.usGaapOnly()); assertEquals(65_000, dep.indAs()); assertEquals(40_000, dep.usGaap()); assertEquals(25_000, dep.difference());
+        assertEquals(env.reports.incomeStatement(C, Ledger.IND_AS, APR, SEP).profit(), r.indAsProfit());
+        assertEquals(-25_000 + 7_000, r.profitDifference(), "Ind AS profit is lower by the Ind AS only expense and higher by the US GAAP only expense");
+        assertEquals(2, r.adjustments().size());
+        String csv = env.reports.ledgerReconciliationCsv(r);
+        assertTrue(csv.contains("RECONCILED") && csv.contains("Reviewed by chartered accountant") && csv.contains("not a statutory statement"), csv);
+        assertTrue(csv.contains("540100,"), "an account row is in the export");
+        assertThrows(LedgerException.class, () -> env.reports.ledgerReconciliation(C, SEP, APR));
+    }
 }

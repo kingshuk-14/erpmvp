@@ -128,6 +128,8 @@ public class MovementService {
     }
 
     private PostingRequest request(String event, Doc d, LocalDate date, String text, List<PostingRequest.Item> items, Principal by) {
-        return new PostingRequest(event, d.companyCode(), date, Data.str(d.data(), "currency"), "mm", SOURCE_MOVE, d.number(), null, text, null, Map.of(), items, List.of(), by.username());
+        // A-1300: an issue to a cost object carries it as ledger dimensions (ignored while fi.ledger.dimensions.enabled is off)
+        com.alphaxine.alphavyne.fi.api.LineDimensions ld = BusinessEvents.GI_COST_OBJECT.equals(event) ? ServiceAccrual.costObjectDimensions(Data.str(d.data(), "costObjectType"), Data.str(d.data(), "costObject"), Data.str(d.data(), "wbs")) : null;
+        return new PostingRequest(event, d.companyCode(), date, Data.str(d.data(), "currency"), "mm", SOURCE_MOVE, d.number(), null, text, null, Map.of(), items, List.of(), by.username()).withLedgerDimensions(ld);
     }
 }

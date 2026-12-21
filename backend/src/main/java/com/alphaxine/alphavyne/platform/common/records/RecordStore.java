@@ -33,4 +33,13 @@ public interface RecordStore {
     Doc getOrCreateForUpdate(Doc initial);
 
     List<Doc> list(Query q);
+
+    /**
+     * Deletes the documents of one LOG-type kind (log lines, notifications, job runs) created before {@code cutoff} (only those in {@code onlyStatus} when given); returns how many. Retention only: business documents,
+     * configuration (kinds starting with "ref.") and anything audited are never deleted this way. A store that cannot delete refuses.
+     */
+    /** Deletes log-type documents of one kind whose top-level data field equals the value (erasure of what a log holds about one person). Same restrictions as {@link #deleteOlderThan}. */
+    default int deleteByData(String kind, String dataKey, String dataValue) { throw new UnsupportedOperationException("This store does not delete."); }
+
+    default int deleteOlderThan(String kind, java.time.Instant cutoff, String onlyStatus) { throw new UnsupportedOperationException("This store does not delete."); }
 }

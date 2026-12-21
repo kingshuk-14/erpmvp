@@ -1,4 +1,4 @@
-// Browser end-to-end of the wave 3 PLM rows: PLM-005 shop-floor 2D/3D viewer (STL, OBJ, glTF, DXF, PDF, image) in documents and PP work instructions; PLM-009 BOM extraction from model structure and generative-design stub and replenishment (demo data). Run against the dev harness (restart it first):
+// Browser end-to-end of the wave 3 PLM rows: PLM-005 shop-floor 2D/3D viewer (STL, OBJ, glTF, DXF, PDF, image) in documents and PP work instructions; PLM-009 BOM extraction from model structure and generative-design stub and replenishment (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node plmviewer.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

@@ -17,5 +17,6 @@ public class WorkflowBootstrap implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         numbering.ensureRange(WorkflowService.CHAIN_RANGE, "*", 0, "CH-", 6, "Approval chains");
         numbering.ensureRange(WorkflowService.REQUEST_RANGE, "*", 0, "AR-", 8, "Approval requests");
+        numbering.ensureRange(WorkflowService.DELEGATION_RANGE, "*", 0, "DG-", 6, "Approval delegations");
     }
 }

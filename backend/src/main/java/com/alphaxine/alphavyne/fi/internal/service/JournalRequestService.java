@@ -75,14 +75,16 @@ public class JournalRequestService {
     private static Draft draft(Doc d) {
         List<Draft.DraftLine> lines = new ArrayList<>();
         String text = Data.str(d.data(), "linesText");
-        if (text == null || text.isBlank()) throw new PlatformException.Invalid("Enter the journal lines, one per row: account,debit,credit,memo,partner (amounts in minor units).");
+        if (text == null || text.isBlank()) throw new PlatformException.Invalid("Enter the journal lines, one per row: account,debit,credit,memo,partner[,costCentre,profitCentre,segment,project,wbs] (amounts in minor units).");
         int n = 0;
         for (String row : text.split("\\R")) {
             if (row.isBlank()) continue;
             n++;
             String[] c = row.split(",", -1);
-            if (c.length < 3) throw new PlatformException.Invalid("Line " + n + ": expected account,debit,credit[,memo[,partner]].");
-            lines.add(new Draft.DraftLine(c[0].trim(), amount(c[1], n), amount(c[2], n), c.length > 3 ? c[3].trim() : "", null, null, c.length > 4 && !c[4].isBlank() ? c[4].trim() : null));
+            if (c.length < 3) throw new PlatformException.Invalid("Line " + n + ": expected account,debit,credit[,memo[,partner[,costCentre,profitCentre,segment,project,wbs]]].");
+            // optional columns 6 to 10 (A-1300): cost centre, profit centre, segment, project, WBS element; ignored while fi.ledger.dimensions.enabled is off
+            com.alphaxine.alphavyne.fi.api.LineDimensions dims = c.length > 5 ? com.alphaxine.alphavyne.fi.api.LineDimensions.of(c[5], c.length > 6 ? c[6] : null, c.length > 7 ? c[7] : null, c.length > 8 ? c[8] : null, c.length > 9 ? c[9] : null) : null;
+            lines.add(new Draft.DraftLine(c[0].trim(), amount(c[1], n), amount(c[2], n), c.length > 3 ? c[3].trim() : "", null, null, c.length > 4 && !c[4].isBlank() ? c[4].trim() : null, dims));
         }
         return new Draft(d.companyCode(), LocalDate.parse(Data.str(d.data(), "postingDate")), EntryType.STANDARD, EntryScope.ALL, Data.str(d.data(), "narration"), d.number(), lines, null);
     }

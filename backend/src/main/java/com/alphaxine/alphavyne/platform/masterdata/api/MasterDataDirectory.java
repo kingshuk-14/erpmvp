@@ -20,4 +20,13 @@ public interface MasterDataDirectory {
 
     /** True if the active partner exists and has the role (CUSTOMER, VENDOR, EMPLOYEE, BANK). */
     boolean businessPartnerHasRole(String number, String role);
+
+    /** Printable details of a partner (for documents): empty if it does not exist. Test doubles may return empty. */
+    default Optional<PartnerCard> partnerCard(String number) { return Optional.empty(); }
+
+    /** Description of a material, for documents; empty if unknown. */
+    default Optional<String> materialDescription(String number) { return Optional.empty(); }
+
+    /** Name, tax ID, address, e-mail and phone as typed on the business partner; blank parts are null. */
+    record PartnerCard(String number, String name, String taxId, String country, String city, String address, String email, String phone) {}
 }

@@ -28,6 +28,24 @@ public final class SrcHooks {
             this.k = k;
         }
 
+        private SrcB2Service b2;
+        private SrcW2Service w2;
+        private SrcW3Service w3;
+
+        /** Wave W3 rules (bid revisions, task dependencies, supplier change requests); optional like the others. */
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        public void setW3(SrcW3Service w3) { this.w3 = w3; }
+
+        /** Wave W2 rules (bid security records); optional like the B2 rules. */
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        public void setW2(SrcW2Service w2) { this.w2 = w2; }
+
+        /** Wave B2 rules; optional so that older constructions of the router keep working. */
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        public void setB2(SrcB2Service b2) { this.b2 = b2; }
+
+        @Override public boolean visible(Doc d, Principal by) { return b2 == null || !SrcDocTypes.BID.equals(d.kind()) || b2.visibleBid(d, by); }
+
         @Override public String module() { return "src"; }
         @Override public String kind() { return "*"; }
         @Override public boolean handles(String kind) { return true; }
@@ -35,10 +53,17 @@ public final class SrcHooks {
         @Override
         public Doc beforeSave(Doc d, Principal by, boolean creating) {
             if (creating && SrcDocTypes.SYSTEM_KINDS.contains(d.kind())) throw new PlatformException.Invalid(d.kind() + " documents are written by the system (portal, auction, scorecard and risk runs) and cannot be created by hand.");
+            if (w3 != null) {
+                if (SrcDocTypes.BID.equals(d.kind())) d = w3.bidSave(d);
+                else if (com.alphaxine.alphavyne.src.api.SrcW1.TASK.equals(d.kind())) d = w3.taskSave(d);
+                else if (w3.handles(d.kind())) return w3.changeSave(d, by, creating);
+            }
+            if (w2 != null && com.alphaxine.alphavyne.src.api.SrcW2.SECURITY.equals(d.kind())) return w2.securitySave(d);
+            if (b2 != null && b2.handles(d.kind())) return b2.beforeSave(d, by, creating);
             switch (d.kind()) {
-                case SrcDocTypes.RFQ -> { return s.beforeSaveRfq(d); }
+                case SrcDocTypes.RFQ -> { return s.beforeSaveRfq(b2 == null ? d : b2.beforeSaveRfq(d)); }
                 case SrcDocTypes.BID -> { return s.beforeSaveBid(d, by); }
-                case SrcDocTypes.CONTRACT -> { return k.contracts().save(s.beforeSaveContract(d)); }
+                case SrcDocTypes.CONTRACT -> { return k.contracts().save(s.beforeSaveContract(b2 == null ? d : b2.checkContract(d))); }
                 case SrcDocTypes.QNAIRE -> { return k.questionnaires().saveTemplate(d); }
                 case SrcDocTypes.RFXRESP -> { return k.questionnaires().saveResponse(d, creating); }
                 case SrcDocTypes.AUCTION -> { return k.auctions().saveAuction(d); }
@@ -57,14 +82,25 @@ public final class SrcHooks {
 
         @Override
         public Doc onTransition(Doc d, String action, Map<String, Object> params, Principal by) {
+            if (w3 != null) {
+                if (w3.handles(d.kind())) return w3.changeAction(d, action, params, by);
+                if (com.alphaxine.alphavyne.src.api.SrcW1.TASK.equals(d.kind())) return w3.taskAction(d, action);
+                if (SrcDocTypes.BID.equals(d.kind()) && "submit".equals(action)) { Doc out = s.onBid(d, action, params, by); w3.bidSubmitted(out, by); return out; }
+            }
+            if (w2 != null && com.alphaxine.alphavyne.src.api.SrcW2.SECURITY.equals(d.kind())) return w2.securityClose(d, action, params, by);
+            if (w2 != null && SrcDocTypes.SUPPLIER_REG.equals(d.kind()) && "approve".equals(action)) w2.registrationGate(d);
+            if (w2 != null && SrcDocTypes.PORTALINV.equals(d.kind()) && "accept".equals(action)) d = w2.invoiceAccepted(d, params, by);
+            if (w2 != null && SrcDocTypes.POACK.equals(d.kind()) && "accept".equals(action)) d = w2.ackAccepted(d, by);
+            if (b2 != null && b2.handles(d.kind())) return b2.onTransition(d, action, params, by);
             switch (d.kind()) {
                 case SrcDocTypes.SUPPLIER_REG -> {
-                    if ("approve".equals(action)) k.onboarding().beforeApprove(d);
+                    if ("approve".equals(action)) { k.onboarding().beforeApprove(d); if (b2 != null) b2.beforeApprove(d, k.onboarding()); }
                     Doc out = s.onRegistration(d, action, params, by);
                     if ("approve".equals(action)) k.onboarding().afterApprove(d, Data.str(out.data(), "partnerNumber"), by);
                     return k.onboarding().actRegistration(out, action, params);
                 }
                 case SrcDocTypes.RFQ -> {
+                    if (b2 != null) { Doc x = b2.actRfq(d, action, params, by); if (x != null) return x; }
                     if ("invite".equals(action)) {
                         Doc cat = Data.str(d.data(), "category") == null ? null : k.core().ref(SrcDocTypes.CATEGORY, Data.str(d.data(), "category")).orElse(null);
                         boolean need = k.core().config().bool(SrcConfigKeys.REQUIRE_QUALIFIED, "*") || (cat != null && Data.bool(cat.data(), "requireQualified"));
@@ -80,7 +116,10 @@ public final class SrcHooks {
                     return out;
                 }
                 case SrcDocTypes.BID -> { return s.onBid(d, action, params, by); }
-                case SrcDocTypes.CONTRACT -> { return k.contracts().act(d, action, params, by); }
+                case SrcDocTypes.CONTRACT -> {
+                    if (b2 != null) { Doc x = b2.actContract(d, action, params, by); if (x != null) return x; }
+                    return k.contracts().act(d, action, params, by);
+                }
                 case SrcDocTypes.QNAIRE -> { return k.questionnaires().actTemplate(d, action); }
                 case SrcDocTypes.RFXRESP -> { return k.questionnaires().actResponse(d, action, by); }
                 case SrcDocTypes.AUCTION -> { return k.auctions().actAuction(d, action, params, by); }

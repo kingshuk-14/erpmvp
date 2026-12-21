@@ -43,8 +43,18 @@ public class CloseService {
     private final RevaluationService revaluation;
     private final ReportService reports;
     private final Clock clock;
+    private final AccrualEngine accrualEngine;
+    private final List<com.alphaxine.alphavyne.fi.api.CloseCheckProvider> providers;
 
-    public CloseService(RecordStores stores, LedgerService ledger, LedgerStore store, SubledgerService subledger, RevaluationService revaluation, ReportService reports, Clock clock) {
+    public CloseService(RecordStores stores, LedgerService ledger, LedgerStore store, SubledgerService subledger, RevaluationService revaluation, ReportService reports, Clock clock) { this(stores, ledger, store, subledger, revaluation, reports, clock, null, List.of()); }
+
+    public CloseService(RecordStores stores, LedgerService ledger, LedgerStore store, SubledgerService subledger, RevaluationService revaluation, ReportService reports, Clock clock, AccrualEngine accrualEngine) { this(stores, ledger, store, subledger, revaluation, reports, clock, accrualEngine, List.of()); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CloseService(RecordStores stores, LedgerService ledger, LedgerStore store, SubledgerService subledger, RevaluationService revaluation, ReportService reports, Clock clock, AccrualEngine accrualEngine,
+                        List<com.alphaxine.alphavyne.fi.api.CloseCheckProvider> providers) {
+        this.providers = providers == null ? List.of() : providers;
+        this.accrualEngine = accrualEngine;
         this.stores = stores;
         this.ledger = ledger;
         this.store = store;
@@ -148,7 +158,14 @@ public class CloseService {
                 boolean posted = fi().list(RecordStore.Query.of(FiDocTypes.DEPRUN).company(company).status("POSTED").limit(1000)).stream().anyMatch(r -> ym.toString().equals(Data.str(r.data(), "period")));
                 return posted ? new String[] {"DONE", "A depreciation run is posted for the period."} : new String[] {"FAILED", "No posted depreciation run for " + ym + "."};
             }
-            default -> { return new String[] {"FAILED", "Unknown check " + check + "."}; }
+            default -> {
+                for (com.alphaxine.alphavyne.fi.api.CloseCheckProvider p : providers) {
+                    if (!check.equals(p.check())) continue;
+                    try { var r = p.evaluate(company, ym); return new String[] {r.done() ? "DONE" : "FAILED", r.message()}; }
+                    catch (RuntimeException e) { return new String[] {"FAILED", "The check " + check + " could not be evaluated: " + e.getMessage()}; }
+                }
+                return new String[] {"FAILED", "Unknown check " + check + "."};
+            }
         }
     }
 
@@ -157,6 +174,11 @@ public class CloseService {
         if (d.data().get("accruals") != null) throw new PlatformException.Conflict("The accrual journals of this period were already posted (" + ((List<?>) d.data().get("accruals")).size() + ").");
         String company = d.companyCode();
         YearMonth ym = YearMonth.parse(Data.str(d.data(), "period"));
+        if (accrualEngine != null && accrualEngine.enabled()) {
+            List<Map<String, Object>> res = accrualEngine.run(company, ym, by.username(), "CLOSE-" + d.number());
+            if (res.stream().noneMatch(r -> "POSTED".equals(r.get("status")) || "ALREADY_POSTED".equals(r.get("status")))) throw new PlatformException.Invalid("No active accrual or deferral template is due for company " + company + " in " + ym + (res.isEmpty() ? "" : " (" + res.size() + " skipped: " + res.stream().map(r -> String.valueOf(r.get("reason"))).reduce((a, b) -> a + " " + b).orElse("") + ")") + ".");
+            return d.put("accruals", res);
+        }
         LocalDate end = ym.atEndOfMonth(), next = end.plusDays(1);
         FiscalPeriod np = store.periods(company).stream().filter(x -> x.id().equals(FiscalCalendar.periodIdOf(next))).findFirst().orElse(null);
         List<Map<String, Object>> done = new ArrayList<>();

@@ -57,9 +57,18 @@ public class CustomerCasesService implements CustomerCases {
         return t;
     }
 
+    /** Document data plus derived values; the portal service projects it through the field matrix, so an unlisted ticket field never reaches the customer. */
     private Map<String, Object> summary(Doc t) {
-        return Data.mapOf("number", t.number(), "subject", Data.str(t.data(), "subject"), "status", t.status(), "priority", Data.str(t.data(), "priority"), "openedAt", Data.str(t.data(), "openedAt"),
-                "resolvedAt", Data.str(t.data(), "resolvedAt"), "resolution", Data.str(t.data(), "resolution"));
+        Map<String, Object> src = new LinkedHashMap<>(t.data());
+        src.putAll(Data.mapOf("number", t.number(), "subject", Data.str(t.data(), "subject"), "status", t.status(), "priority", Data.str(t.data(), "priority"), "openedAt", Data.str(t.data(), "openedAt"),
+                "resolvedAt", Data.str(t.data(), "resolvedAt"), "resolution", Data.str(t.data(), "resolution")));
+        return src;
+    }
+
+    /** Deny by default: a message is shown only when it is explicitly the customer's own or an agent's reply and not flagged internal. */
+    private static boolean customerVisible(Doc m) {
+        String from = Data.str(m.data(), "from");
+        return ("CUSTOMER".equals(from) || "AGENT".equals(from)) && !Data.bool(m.data(), "internal");
     }
 
     @Override
@@ -79,7 +88,7 @@ public class CustomerCasesService implements CustomerCases {
         List<Map<String, Object>> thread = new ArrayList<>();
         List<Doc> msgs = new ArrayList<>(store().list(RecordStore.Query.of(CrmDocTypes.TICKETMSG).data("ticket", number).limit(10_000)));
         msgs.sort(Comparator.comparing(Doc::createdAt).thenComparing(Doc::number));
-        for (Doc m : msgs) if (!Data.bool(m.data(), "internal")) thread.add(Data.mapOf("number", m.number(), "from", Data.str(m.data(), "from"), "author", Data.str(m.data(), "author"), "text", Data.str(m.data(), "text"), "at", m.createdAt().toString()));
+        for (Doc m : msgs) if (customerVisible(m)) thread.add(Data.mapOf("number", m.number(), "from", Data.str(m.data(), "from"), "author", Data.str(m.data(), "author"), "text", Data.str(m.data(), "text"), "at", m.createdAt().toString()));
         out.put("thread", thread);
         return out;
     }

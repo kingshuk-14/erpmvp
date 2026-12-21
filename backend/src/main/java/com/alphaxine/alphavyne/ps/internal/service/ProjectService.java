@@ -29,7 +29,17 @@ public class ProjectService {
     private final OrgDirectory org;
     private final ConfigApi config;
 
-    public ProjectService(RecordStores stores, CostingApi costing, OrgDirectory org, ConfigApi config) { this.stores = stores; this.costing = costing; this.org = org; this.config = config; }
+    private final StructureRules structure;
+    private final AvailabilityControl avc;
+    private final CloseChecks closeChecks;
+
+    public ProjectService(RecordStores stores, CostingApi costing, OrgDirectory org, ConfigApi config) { this(stores, costing, org, config, null, null, null); }
+
+    /** With the Wave A1 rules (profiles, element status, availability control, close checks); the four-argument constructor leaves them out. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public ProjectService(RecordStores stores, CostingApi costing, OrgDirectory org, ConfigApi config, StructureRules structure, AvailabilityControl avc, CloseChecks closeChecks) {
+        this.stores = stores; this.costing = costing; this.org = org; this.config = config; this.structure = structure; this.avc = avc; this.closeChecks = closeChecks;
+    }
 
     RecordStore store() { return stores.of("ps"); }
 
@@ -57,15 +67,27 @@ public class ProjectService {
             l.put("leaf", leaf);
             if (Data.str(l, "start") != null && Data.str(l, "finish") != null && LocalDate.parse(Data.str(l, "finish")).isBefore(LocalDate.parse(Data.str(l, "start")))) errors.add("WBS element " + Data.str(l, "wbs") + ": the finish is before the start.");
         }
+        ProjectDatesService.validate(lines, config.bool(com.alphaxine.alphavyne.ps.api.PsB1.CFG_PROGRESS_METHODS, d.companyCode()), config.bool(com.alphaxine.alphavyne.ps.api.PsB1.CFG_DATES_STRICT, d.companyCode()), LocalDate.now(), errors);   // B1: PS-005, PS-017
+        PsB2Service.validateParent(store(), config, d, errors);   // B2 PS-011
+        Map<String, Object> defaults = structure == null ? Map.of() : structure.beforeSave(d, lines, errors);
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
-        Map<String, Object> m = new LinkedHashMap<>(d.data()); m.put("lines", lines);
+        Map<String, Object> m = new LinkedHashMap<>(d.data()); m.put("lines", lines); m.putAll(defaults);
         m.put("totalBudget", lines.stream().filter(l -> Data.bool(l, "leaf")).mapToLong(l -> l.get("budget") == null ? 0 : Data.lng(l, "budget")).sum());
         return d.withData(m);
     }
 
-    public Doc projectTransition(Doc d, String action) {
+    public Doc projectTransition(Doc d, String action) { return projectTransition(d, action, Map.of(), null); }
+
+    public Doc projectTransition(Doc d, String action, Map<String, Object> params, Principal by) {
         if ("close".equals(action)) {
-            Map<String, Object> m = new LinkedHashMap<>(d.data()); m.put("closedOn", LocalDate.now().toString());
+            Map<String, Object> m = closeChecks == null || by == null ? new LinkedHashMap<>(d.data()) : closeChecks.enforce(d, params == null ? Map.of() : params, by);
+            m.put("closedOn", LocalDate.now().toString());
+            if (structure != null) m = structure.onClose(d.withData(m));
+            return d.withData(m);
+        }
+        if ("release".equals(action) && structure != null) return d.withData(structure.onRelease(d));
+        if ("archive".equals(action)) {
+            Map<String, Object> m = new LinkedHashMap<>(d.data()); m.put("archivedOn", LocalDate.now().toString()); if (by != null) m.put("archivedBy", by.username());
             return d.withData(m);
         }
         return d;
@@ -78,6 +100,9 @@ public class ProjectService {
         return sum;
     }
 
+    /** Project-level access (PS-053): a viewer or an outsider may not book cost on a project when access control is on. */
+    public void requireWrite(String project, Principal by) { if (structure != null && by != null) structure.requireWrite(store().find(PsDocTypes.PROJECT, project).orElse(null), by); }
+
     public Doc costBeforeSave(Doc d, Principal by) {
         Doc prj = store().find(PsDocTypes.PROJECT, Data.str(d.data(), "project")).orElseThrow(() -> new PlatformException.Invalid("Project " + Data.str(d.data(), "project") + " does not exist."));
         List<String> errors = new ArrayList<>();
@@ -88,6 +113,11 @@ public class ProjectService {
         if (el == null) errors.add("WBS element " + Data.str(d.data(), "wbs") + " is not in project " + prj.number() + ".");
         else if (!Data.bool(el, "leaf")) errors.add("WBS element " + Data.str(d.data(), "wbs") + " has children; book on a leaf element.");
         if (d.amount() == 0) errors.add("The amount must not be zero.");
+        if (el != null && Data.bool(el, "leaf") && structure != null) errors.addAll(structure.costBlockers(prj, el));
+        if (config.bool(com.alphaxine.alphavyne.ps.internal.config.PsA1Config.COST_ELEMENT_STRICT, null)) {
+            String ce = Data.str(d.data(), "costElement");
+            if (ce != null && store().find("ref." + com.alphaxine.alphavyne.ps.api.PsA1Types.COST_ELEMENT, ce.toUpperCase(java.util.Locale.ROOT)).filter(x -> "ACTIVE".equals(x.status())).isEmpty()) errors.add("Cost element " + ce + " is not an active project cost element (configuration).");
+        }
         List<String> gates = StageGateService.unmet(store(), prj.number(), "blocksCost");
         if (!gates.isEmpty()) errors.add("Stage gate " + String.join(", ", gates) + " must be passed before cost can be booked on project " + prj.number() + ".");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
@@ -96,6 +126,14 @@ public class ProjectService {
         Map<String, Object> m = new LinkedHashMap<>(d.data());
         m.put("costCentre", Data.str(prj.data(), "costCentre")); m.put("overBudget", over);
         m.put("budgetAtBooking", budget); m.put("actualAfter", after);
+        AvailabilityControl.Decision avcDecision = avc == null ? null : avc.check(prj, el, after - d.amount(), d.amount());
+        if (avcDecision != null) {
+            // availability control (PS-014): the profile's thresholds replace the binary comparison with the budget
+            m.put("avcLevel", avcDecision.level()); m.put("avcUsedBp", avcDecision.usedBp()); m.put("avcCommitments", avcDecision.commitments());
+            if (!avcDecision.message().isEmpty()) m.put("avcMessage", avcDecision.message());
+            if ("ERROR".equals(avcDecision.level()) && config.bool(PsModuleConfig.Keys.BLOCK_OVERRUN, null)) return d.withStatus("BLOCKED").withData(m);
+            return d.withData(m);
+        }
         if (over && config.bool(PsModuleConfig.Keys.BLOCK_OVERRUN, null)) return d.withStatus("BLOCKED").withData(m);   // waits for a user with the override permission
         return d.withData(m);
     }
@@ -162,5 +200,31 @@ public class ProjectService {
         List<Object> rows = new ArrayList<>();
         byCc.forEach((cc, ps) -> { long[] t = tot.get(cc); rows.add(Data.mapOf("costCentre", cc, "budget", t[0], "actual", t[1], "remaining", t[0] - t[1], "percent", t[0] == 0 ? 0.0 : Math.round(t[1] * 1000.0 / t[0]) / 10.0, "projects", ps)); });
         return Data.mapOf("company", company, "rows", rows, "totalBudget", tot.values().stream().mapToLong(t -> t[0]).sum(), "totalActual", tot.values().stream().mapToLong(t -> t[1]).sum());
+    }
+
+    /**
+     * The activity level of the portfolio -> project -> WBS -> activity drill-down (WP-14): for a WBS element (and every element below it) the activities of the project's networks
+     * that are charged to it and the cost bookings on it. Read only; a parent element gathers its children.
+     */
+    public Map<String, Object> wbsActivities(String project, String wbs) {
+        Doc prj = store().find(PsDocTypes.PROJECT, project).orElseThrow(() -> new PlatformException.NotFound("Project " + project + " does not exist."));
+        List<Map<String, Object>> elements = Data.lines(prj.data());
+        Map<String, Object> el = elements.stream().filter(l -> wbs.equals(Data.str(l, "wbs"))).findFirst().orElseThrow(() -> new PlatformException.NotFound("WBS element " + wbs + " is not in project " + project + "."));
+        java.util.Set<String> scope = new java.util.LinkedHashSet<>();
+        scope.add(wbs);
+        boolean grew = true;
+        while (grew) { grew = false; for (Map<String, Object> l : elements) if (scope.contains(Data.str(l, "parent")) && scope.add(Data.str(l, "wbs"))) grew = true; }
+        List<Object> activities = new ArrayList<>();
+        for (Doc n : store().list(RecordStore.Query.of(PsDocTypes.NETWORK).data("project", project).limit(1000)))
+            for (Map<String, Object> a : Data.lines(n.data())) if (scope.contains(Data.str(a, "wbs")))
+                activities.add(Data.mapOf("network", n.number(), "id", Data.str(a, "id"), "name", Data.str(a, "name"), "wbs", Data.str(a, "wbs"), "duration", a.get("duration"), "cost", a.get("cost") == null ? 0 : Data.lng(a, "cost"), "resource", Data.str(a, "resource")));
+        List<Object> bookings = new ArrayList<>();
+        long total = 0;
+        for (Doc c : store().list(RecordStore.Query.of(PsDocTypes.COST).data("project", project).status("POSTED").limit(50000))) {
+            if (!scope.contains(Data.str(c.data(), "wbs"))) continue;
+            bookings.add(Data.mapOf("booking", c.number(), "date", c.docDate() == null ? null : c.docDate().toString(), "wbs", Data.str(c.data(), "wbs"), "costElement", Data.str(c.data(), "costElement"), "amount", c.amount(), "source", Data.str(c.data(), "source")));
+            total += c.amount();
+        }
+        return Data.mapOf("project", project, "wbs", wbs, "name", Data.str(el, "name"), "includes", new ArrayList<>(scope), "activities", activities, "bookings", bookings, "bookedTotal", total, "currency", prj.currency());
     }
 }

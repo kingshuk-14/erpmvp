@@ -68,7 +68,12 @@ final class FiTdsTypes {
                 .field(new Field("fiNumber", "Accounting document of the deposit (set by the system)", Type.TEXT, false)).amount("amountMinor")
                 .transition(new Transition("deposit", "Record the deposit and post it", List.of("DRAFT"), "DEPOSITED", P_CHALLAN))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT"), "CANCELLED", P_CHALLAN)).build();
-        return List.of(entry, wo, exc, as26, challan);
+        DocType crlink = DocType.of(MODULE, TDSCREDITLINK, "Vendor credit note linked to an invoice (reduces that invoice's TDS base)").prefix("TL").statuses(S_ACTIVE, S_CANCELLED).initial(S_ACTIVE).editable()
+                .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("party", "Vendor", Type.PARTNER, true))
+                .field(new Field("creditEntry", "Accounting document of the credit note (a negative vendor item)", Type.TEXT, true)).field(new Field("invoiceEntry", "Accounting document of the invoice it cancels (a positive vendor item of the same vendor and currency)", Type.TEXT, true))
+                .field(new Field("note", "Note", Type.TEXT, false)).partner("party", null)
+                .transition(new Transition("cancel", "Cancel the link", List.of(S_ACTIVE), S_CANCELLED, P_MANAGE)).build();
+        return List.of(entry, wo, exc, as26, challan, crlink);
     }
 
     static List<RefKind> refKinds() {
@@ -86,7 +91,8 @@ final class FiTdsTypes {
                                 new Field("companyCode", "Company code (blank = all)", Type.COMPANY, false),
                                 new Field("tdsPayableAccountKey", "Value of 'Tax code' in Account determination that selects the TDS payable account (blank = this code)", Type.TEXT, false),
                                 new Field("tdsReceivableAccountKey", "Value of 'Tax code' in Account determination that selects the TDS receivable account (blank = this code)", Type.TEXT, false),
-                                new Field("signOffName", "Signed off by (name of the chartered accountant)", Type.TEXT, false), new Field("signOffDate", "Signed off on", Type.DATE, false)), "tdscode"),
+                                new Field("signOffName", "Signed off by (name of the chartered accountant)", Type.TEXT, false), new Field("signOffDate", "Signed off on", Type.DATE, false),
+                                new Field("doNotUse", "Do not use: while true the engine refuses the code and it cannot be assigned to a party (the signed seed marks the purchase-of-goods code this way, A-723). Clear it only on a written decision", Type.BOOL, false)), "tdscode"),
                 new RefKind(MODULE, TDSPARTY, "TDS code of a party (code = your identifier; effective-dated: which code applies to a customer's receipts or a vendor's payments from when to when)",
                         List.of(new Field("companyCode", "Company code", Type.COMPANY, true), new Field("party", "Business partner", Type.PARTNER, true), Field.enumOf("direction", "Direction", true, RECEIVABLE, PAYABLE),
                                 Field.ref("tdsCode", "TDS code", true, TDSCODE), new Field("validFrom", "Valid from", Type.DATE, true), new Field("validTo", "Valid to (blank = open)", Type.DATE, false),

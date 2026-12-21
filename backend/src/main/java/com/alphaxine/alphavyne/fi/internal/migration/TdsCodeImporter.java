@@ -76,7 +76,8 @@ public class TdsCodeImporter implements ImportHandler {
                 ImportColumn.opt("tdsPayableAccountKey", "Payable account key", "Value of 'Tax code' in Account determination for the TDS payable account; empty = the code", ""),
                 ImportColumn.opt("tdsReceivableAccountKey", "Receivable account key", "Value of 'Tax code' in Account determination for the TDS receivable account; empty = the code", ""),
                 ImportColumn.opt("signOffName", "Signed off by", "Name of the chartered accountant who signed the table; empty = not signed", ""),
-                ImportColumn.opt("signOffDate", "Signed off on", "YYYY-MM-DD; required if the name is given", ""));
+                ImportColumn.opt("signOffDate", "Signed off on", "YYYY-MM-DD; required if the name is given", ""),
+                ImportColumn.opt("doNotUse", "Do not use", "true marks the code do-not-use (the engine refuses it and it cannot be assigned to a party); empty or false = usable", ""));
     }
 
     @Override public List<String> keyColumns() { return List.of("code"); }
@@ -108,6 +109,7 @@ public class TdsCodeImporter implements ImportHandler {
             for (String k : new String[] {"tdsPayableAccountKey", "tdsReceivableAccountKey"}) if (r.opt(k) != null && !KEY.matcher(r.get(k)).matches()) r.error(k + " must be 1-20 characters of letters, digits, _ . -.");
             if ((r.opt("signOffName") == null) != (r.opt("signOffDate") == null)) r.error("Sign-off name and date must both be given or both be empty.");
             else if (r.opt("signOffDate") != null && !date(r.get("signOffDate"))) r.error("signOffDate must be a date (YYYY-MM-DD).");
+            if (r.opt("doNotUse") != null && !r.get("doNotUse").equals("true") && !r.get("doNotUse").equals("false")) r.error("doNotUse must be true or false.");
             if (r.opt("signOffName") == null) r.warning("Not signed off: the engine will refuse this code until a chartered accountant's sign-off name and date are entered.");
         }
     }
@@ -119,6 +121,7 @@ public class TdsCodeImporter implements ImportHandler {
             for (String k : new String[] {"name", "itAct2025Ref", "legacySection1961", "natureCode", "formRef", "thresholdBasis", "baseRule", "effectiveFrom", "effectiveTo", "companyCode", "tdsPayableAccountKey", "tdsReceivableAccountKey", "signOffName", "signOffDate"})
                 if (r.opt(k) != null) data.put(k, r.get(k));
             for (String k : new String[] {"rateBp", "thresholdSingleMinor", "thresholdAggregateMinor"}) data.put(k, Long.parseLong(r.get(k)));
+            if (r.opt("doNotUse") != null) data.put("doNotUse", Boolean.parseBoolean(r.get("doNotUse")));
             Instant at = Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
             String user = cx.user().username();
             store().insert(new Doc(0, "ref." + FiTds.TDSCODE, r.get("code"), null, "ACTIVE", null, null, null, 0, data, user, at, user, at, 0));

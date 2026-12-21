@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Edge verification against a RUNNING stack (WP-12 item 5). This is the check that has never been run: it needs the real back end under real Spring Security.
+# Edge check against a RUNNING stack (WP-12 item 5). This is the check that has never been run: it needs the real back end under real Spring Security.
 #   PUBLIC=https://erp.example.com ops/edge-check.sh                       # from outside: only the public port
 #   PUBLIC=http://127.0.0.1:5173 MGMT=http://127.0.0.1:8081 ops/edge-check.sh   # on the host: also the management port
 # Passes only if: actuator, Prometheus and API-docs paths are NOT served on the public URL (404, never 200 and never index.html); the API refuses a request

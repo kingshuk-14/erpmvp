@@ -35,7 +35,7 @@ class HcmCloseTest {
 
     @Test void leaveAccruesMonthlyCarriesOverUnusedDaysUpToTheLimitAndChecksTheBalanceAsOfTheStartDate() {
         HcmFix f = new HcmFix();
-        f.ref("LEAVE_TYPE", "VAC", m("name", "Vacation (test)", "annualDays", 12L, "accrual", "MONTHLY", "carryOverDays", 3L));
+        f.ref("LEAVE_TYPE", "VAC", m("name", "Vacation (test)", "annualDays", 12L, "accrual", "MONTHLY", "carryOverDays", 3L, "proRata", false, "carryOverExpiryMonths", 0L));
         f.ref("LEAVE_TYPE", "UP", m("name", "Upfront (test)", "annualDays", 12L));
         Doc boss = f.emp("Boss", "CC-1", null, "boss", m());
         Doc anna = f.emp("Anna", "CC-1", boss.number(), "anna", m());
@@ -129,7 +129,7 @@ class HcmCloseTest {
         ComplianceAlertChannel recorder = a -> { sent.add(a); return true; };
         HcmJobs.ComplianceSweep job = new HcmJobs.ComplianceSweep(new HcmJobs(f.e.learning, List.of(recorder)));
         assertEquals("hcm-compliance-sweep", job.name()); assertTrue(job.interval().toHours() <= 24);
-        JobScheduler s = new JobScheduler(new InMemoryClusterLock(), List.of(job), false, "hcm-compliance-sweep");
+        JobScheduler s = new JobScheduler(new InMemoryClusterLock(), List.of(job), false, "hcm-compliance-sweep", List.of());
         assertEquals(JobScheduler.Outcome.RAN, s.tick("hcm-compliance-sweep"));
         List<Doc> tasks = f.e.hcmCore.byField("TASK", "category", "LEARNING");
         assertEquals(1, tasks.size(), "only the expiring certification raises a task: " + tasks.stream().map(t -> Data.str(t.data(), "title")).toList());

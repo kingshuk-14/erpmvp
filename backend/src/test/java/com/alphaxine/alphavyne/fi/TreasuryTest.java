@@ -84,4 +84,33 @@ class TreasuryTest {
         assertTrue(((List<?>) p.get("warnings")).isEmpty());
         assertEquals(false, service(List.of()).position("1000", LocalDate.parse("2026-11-26"), 4).get("bankLive"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void openCommitmentsAreForecastAtTheirDeliveryDatePlusTermsAndTheSwitchTurnsThemOff() {
+        post(BusinessEvents.CUSTOMER_RECEIPT, "R0", cust, 1_000_00, "2026-11-01", "AMOUNT");
+        String bank = env.store.balances("1000", com.alphaxine.alphavyne.fi.internal.domain.Ledger.IND_AS, null, null).entrySet().stream().filter(e -> e.getValue().debit() > 0 && e.getValue().credit() == 0).map(Map.Entry::getKey).findFirst().orElseThrow();
+        cashAccount(bank, 0);
+        com.alphaxine.alphavyne.fi.api.CashCommitments po = new com.alphaxine.alphavyne.fi.api.CashCommitments() {
+            public String name() { return "Open purchase orders (test)"; }
+            public List<Commitment> open(String c, LocalDate asOf) {
+                return List.of(new Commitment("T", "PO-1", vendor, LocalDate.parse("2026-12-05"), 200_00, "OUT"), new Commitment("T", "SO-1", cust, LocalDate.parse("2026-11-20"), 100_00, "IN"),
+                        new Commitment("T", "PO-FAR", vendor, LocalDate.parse("2027-06-01"), 999_00, "OUT"), new Commitment("T", "PO-ZERO", vendor, LocalDate.parse("2026-12-05"), 0, "OUT"));
+            }
+        };
+        com.alphaxine.alphavyne.p2p.P2pEnv.FakeConfig cfg = new com.alphaxine.alphavyne.p2p.P2pEnv.FakeConfig();
+        cfg.values.put("fi.ar.payment_terms_days", 30L); cfg.values.put("fi.ap.payment_terms_days", 30L); cfg.values.put("fi.treasury.include_commitments", true);
+        TreasuryService t = new TreasuryService(stores, env.store, env.subledger, cfg, List.of(), List.of(po));
+        Map<String, Object> p = t.position("1000", LocalDate.parse("2026-11-26"), 8);
+        List<Map<String, Object>> f = (List<Map<String, Object>>) p.get("forecast");
+        assertEquals(true, p.get("commitmentsIncluded"));
+        assertEquals(100_00L, ((Number) f.get(3).get("commitmentInflow")).longValue(), "2026-11-20 + 30 days = 12-20, week 4");
+        assertEquals(200_00L, ((Number) f.get(5).get("commitmentOutflow")).longValue(), "2026-12-05 + 30 days = 2027-01-04, week 6");
+        assertEquals(1_000_00L + 100_00L - 200_00L, ((Number) f.get(7).get("closing")).longValue(), "closing includes the commitments; the far order is beyond the 8 weeks");
+        Map<String, Object> src = ((List<Map<String, Object>>) p.get("commitments")).get(0);
+        assertEquals(2L, ((Number) src.get("count")).longValue()); assertEquals(1L, ((Number) src.get("beyondHorizon")).longValue());
+        cfg.values.put("fi.treasury.include_commitments", false);
+        Map<String, Object> off = t.position("1000", LocalDate.parse("2026-11-26"), 8);
+        assertEquals(false, off.get("commitmentsIncluded")); assertEquals(1_000_00L, ((Number) ((List<Map<String, Object>>) off.get("forecast")).get(7).get("closing")).longValue(), "switched off: as before");
+    }
 }

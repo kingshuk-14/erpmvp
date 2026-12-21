@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProjectBillingService implements ProjectBillingApi {
     public static final String SOURCE = "SD_PROJBILL";
+    private static final String PROJECT_RETENTION_RELEASE_EVENT = BusinessEvents.PROJECT_RETENTION_RELEASE;
     private final RecordStores stores;
     private final PostingApi posting;
     private final NumberingApi numbering;
@@ -42,11 +43,23 @@ public class ProjectBillingService implements ProjectBillingApi {
         if (i.tax() < 0) errors.add("The tax amount cannot be negative.");
         if (i.customer() == null || i.customer().isBlank()) errors.add("The project has no customer to invoice; set the customer on the project.");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
+        if (i.retention() < 0) throw new PlatformException.Invalid("The retention cannot be negative.");
         String number = numbering.next("SD_" + SdDocTypes.PROJBILL, "*", 0);
         List<PostingRequest.Item> items = new ArrayList<>(List.of(new PostingRequest.Item("GROSS", i.net() + i.tax()), new PostingRequest.Item("NET", i.net())));
+        String event = BusinessEvents.SALES_BILLING;
+        long booked = 0;
+        if (i.retentionReceivable() && "RETENTION".equals(i.kind())) event = BusinessEvents.PROJECT_RETENTION_RELEASE;   // released from the retention receivable
+        else if (i.retentionReceivable() && i.retention() > 0) {
+            event = BusinessEvents.PROJECT_STAGE_BILLING; booked = i.retention();
+            items = new ArrayList<>(List.of(new PostingRequest.Item("GROSS", i.net() + i.tax()), new PostingRequest.Item("RETENTION", booked), new PostingRequest.Item("WORK", i.net() + booked)));
+        }
         if (i.tax() > 0) items.add(new PostingRequest.Item("TAX", i.tax()));
-        PostingResult r = posting.post(new PostingRequest(BusinessEvents.SALES_BILLING, i.companyCode(), i.date(), i.currency(), "sd", SOURCE, number, i.customer(), i.text(), number, Map.of(), items, List.of(), by.username()));
+        PostingResult r = posting.post(new PostingRequest(event, i.companyCode(), i.date(), i.currency(), "sd", SOURCE, number, i.customer(), i.text(), number, Map.of(), items, List.of(), by.username())
+                .withLedgerDimensions(com.alphaxine.alphavyne.fi.api.LineDimensions.of(null, null, null, i.project(), null)));   // A-1300: the project of the invoice (ignored while fi.ledger.dimensions.enabled is off)
         Map<String, Object> data = new LinkedHashMap<>(Data.mapOf("customer", i.customer(), "project", i.project(), "plan", i.plan(), "kind", i.kind(), "reference", i.reference(), "net", i.net(), "tax", i.tax(), "docDate", i.date().toString(), "fiNumber", r.documentNumber(), "fiDocument", r.documentId()));
+        if (booked > 0) data.put("retentionBooked", booked);
+        data.put("revenueBooked", PROJECT_RETENTION_RELEASE_EVENT.equals(event) ? 0L : booked > 0 ? i.net() + booked : i.net());   // A-1301: what this invoice credited to revenue
+        if (i.advanceReference() != null && !i.advanceReference().isBlank()) data.put("advanceReference", i.advanceReference());
         Instant at = Instant.now(clock);
         store().insert(new Doc(0, SdDocTypes.PROJBILL, number, i.companyCode(), "POSTED", i.customer(), i.date(), i.currency(), i.net() + i.tax(), data, by.username(), at, by.username(), at, 0));
         return new Issued(number, r.documentNumber());
@@ -56,7 +69,7 @@ public class ProjectBillingService implements ProjectBillingApi {
     public List<Posted> posted(String project) {
         List<Posted> out = new ArrayList<>();
         for (Doc b : store().list(RecordStore.Query.of(SdDocTypes.PROJBILL).data("project", project).status("POSTED").limit(100_000)))
-            out.add(new Posted(b.number(), b.docDate(), Data.str(b.data(), "kind"), Data.lng(b.data(), "net"), b.data().get("tax") == null ? 0L : Data.lng(b.data(), "tax"), Data.str(b.data(), "plan"), b.currency()));
+            out.add(new Posted(b.number(), b.docDate(), Data.str(b.data(), "kind"), Data.lng(b.data(), "net"), b.data().get("tax") == null ? 0L : Data.lng(b.data(), "tax"), Data.str(b.data(), "plan"), b.currency(), b.data().get("retentionBooked") == null ? 0L : Data.lng(b.data(), "retentionBooked")));
         out.sort(java.util.Comparator.comparing(Posted::date).thenComparing(Posted::number));
         return out;
     }

@@ -37,11 +37,19 @@ public class PaymentRunService {
     private final OrgDirectory org;
     private final RecordStores stores;
     private final TdsPayableService tdsPayable;   // null in environments without TDS: the run then behaves exactly as before
+    private final PaymentTermsService termsService;   // null: every due date is the item date plus the company-wide days (FI-055)
+    private final PayablesControls controls;   // null or every A-1302 switch off: no bank gate, no MSME cap, foreign currency skipped as before
 
     public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores) { this(subledger, posting, config, org, stores, null); }
 
+    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores, TdsPayableService tdsPayable) { this(subledger, posting, config, org, stores, tdsPayable, null); }
+
+    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores, TdsPayableService tdsPayable, PaymentTermsService termsService) { this(subledger, posting, config, org, stores, tdsPayable, termsService, null); }
+
     @org.springframework.beans.factory.annotation.Autowired
-    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores, TdsPayableService tdsPayable) {
+    public PaymentRunService(SubledgerService subledger, PostingApi posting, ConfigApi config, OrgDirectory org, RecordStores stores, TdsPayableService tdsPayable, PaymentTermsService termsService, PayablesControls controls) {
+        this.controls = controls;
+        this.termsService = termsService;
         this.tdsPayable = tdsPayable;
         this.stores = stores;
         this.subledger = subledger;
@@ -92,11 +100,19 @@ public class PaymentRunService {
         long total = 0;
         for (List<OpenItem> items : groups.values()) {
             OpenItem f = items.get(0);
-            List<OpenItem> dueInvoices = items.stream().filter(i -> i.residualTxn() > 0 && !i.itemDate().plusDays(terms).isAfter(dueUntil)).toList();
+            List<OpenItem> dueInvoices = items.stream().filter(i -> i.residualTxn() > 0 && !dueOf(company, i, terms).isAfter(dueUntil)).toList();
             if (dueInvoices.isEmpty()) continue;
             long net = items.stream().mapToLong(OpenItem::residualTxn).sum();
             if (blocked.containsKey(f.partnerId())) { skipped.add(skip(f, net, "payment block: " + blocked.get(f.partnerId()))); continue; }
-            if (!f.currency().equals(local)) { skipped.add(skip(f, net, "foreign-currency payments are not supported yet (exchange difference on clearing)")); continue; }
+            if (termsService != null && termsService.hasInstalments(company, "VENDOR", f.partnerId())) { skipped.add(skip(f, net, "the vendor's payment terms pay in instalments; a partial payment of an invoice is not supported by the run yet (pay it with a manual payment)")); continue; }
+            if (controls != null) {
+                String bankWhy = controls.bankBlock(company, f.partnerId(), LocalDate.parse(Data.str(run.data(), "postingDate")));
+                if (bankWhy != null) { skipped.add(skip(f, net, bankWhy)); continue; }
+            }
+            if (!f.currency().equals(local)) {
+                if (controls == null || !controls.fxAllowed(company)) { skipped.add(skip(f, net, "foreign-currency payments are not supported yet (exchange difference on clearing)")); continue; }
+                if (tdsPayable != null && tdsPayable.enabled(company)) { skipped.add(skip(f, net, "foreign-currency payment with TDS payable on is not supported")); continue; }
+            }
             if (net <= 0) { skipped.add(skip(f, net, "credit memos and payments on account exceed the invoices")); continue; }
             if (net < minimum) { skipped.add(skip(f, net, "below the minimum payment amount " + minimum + " (fi.ap.min_payment_amount)")); continue; }
             long tdsPreview = 0;
@@ -111,13 +127,19 @@ public class PaymentRunService {
                 tdsPreview = pv.tdsMinor(); tdsCode = pv.applicable() ? pv.code() : null;
             }
             long oldest = 0;
-            for (OpenItem i : dueInvoices) oldest = Math.max(oldest, java.time.temporal.ChronoUnit.DAYS.between(i.itemDate().plusDays(terms), dueUntil));
+            for (OpenItem i : dueInvoices) oldest = Math.max(oldest, java.time.temporal.ChronoUnit.DAYS.between(dueOf(company, i, terms), dueUntil));
             payments.add(Data.mapOf("vendor", f.partnerId(), "currency", f.currency(), "amount", net, "items", items.stream().map(i -> (Object) i.id()).toList(), "invoices", (long) dueInvoices.size(), "daysOverdue", oldest, "tds", tdsPreview, "tdsCode", tdsCode, "bank", net - tdsPreview));
             total += net;
         }
         if (payments.isEmpty()) throw new PlatformException.Invalid("Nothing to pay: no vendor invoice of company " + company + " is due on or before " + dueUntil + " (payment term " + terms + " days)."
                 + (skipped.isEmpty() ? "" : " Skipped: " + skipped.size() + " vendor(s), see the reasons after the proposal."));
         return run.put("payments", payments).put("skipped", skipped).put("termsDays", terms).withAmount(total);
+    }
+
+    /** Due date of a vendor item: the vendor's payment term when the payment-terms master is on (FI-055), else the item date plus the company-wide days. */
+    private LocalDate dueOf(String company, OpenItem i, long terms) {
+        LocalDate due = termsService == null ? i.itemDate().plusDays(terms) : termsService.due(company, "VENDOR", i, terms);
+        return controls == null ? due : controls.effectiveDue(company, i.partnerId(), i.itemDate(), due);   // MSME cap (A-1302), only while fi.ap.msme.enabled and the days are set
     }
 
     /** Active payment blocks by vendor number (Admin Console, Vendor payment blocks): vendor to reason. */
@@ -160,6 +182,10 @@ public class PaymentRunService {
         List<Map<String, Object>> done = new ArrayList<>();
         long total = 0;
         Map<String, String> blocked = blocks();
+        if (controls != null) for (Map<String, Object> p : payments(run)) {
+            String why = controls.bankBlock(company, Data.str(p, "vendor"), date);
+            if (why != null) throw new PlatformException.Conflict("Vendor " + Data.str(p, "vendor") + " cannot be paid: " + why + ". Exclude the vendor and post again.");
+        }
         for (Map<String, Object> p : payments(run)) {
             if (blocked.containsKey(Data.str(p, "vendor"))) throw new PlatformException.Conflict("Vendor " + Data.str(p, "vendor") + " was blocked for payment (" + blocked.get(Data.str(p, "vendor")) + ") after the proposal; exclude the vendor or lift the block.");
         }
@@ -222,5 +248,54 @@ public class PaymentRunService {
         if (paid.isEmpty()) throw new PlatformException.Conflict("The run has no posted payments.");
         for (int k = paid.size() - 1; k >= 0; k--) tdsPayable.reversePayment(run.number(), company, paid.get(k), reason, by);
         return run.put("reversedBy", by.username()).put("reverseReason", reason.trim());
+    }
+
+    /**
+     * Review of a payment run before it is posted (FI-002): per vendor the items the proposal would pay and clear (invoices and netted credits, with due date and days overdue),
+     * the withholding preview, and a dry run of the checks that posting makes (items still open and unchanged, no payment block set since the proposal). Reads only; posts nothing.
+     */
+    public Map<String, Object> review(Doc run) {
+        String company = run.companyCode();
+        long terms = Data.lng(run.data(), "termsDays") > 0 ? Data.lng(run.data(), "termsDays") : config.number(FiConfigKeys.PAYMENT_TERMS_DAYS, company);
+        LocalDate dueUntil = LocalDate.parse(Data.str(run.data(), "dueUntil"));
+        boolean proposed = "PROPOSED".equals(run.status());
+        Map<String, String> blocked = proposed ? blocks() : Map.of();
+        Map<String, String> blockedInvoices = proposed ? invoiceBlocks() : Map.of();
+        List<Map<String, Object>> vendors = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        long gross = 0, tds = 0, bank = 0, invoiceCount = 0;
+        for (Map<String, Object> p : payments(run)) {
+            String vendor = Data.str(p, "vendor");
+            List<Long> ids = new ArrayList<>();
+            for (Object o : (List<?>) p.get("items")) ids.add(((Number) o).longValue());
+            List<OpenItem> open = subledger.openItems(company, "AP", vendor, true);
+            List<Map<String, Object>> items = new ArrayList<>();
+            long net = 0;
+            int still = 0;
+            for (OpenItem i : open) {
+                if (!ids.contains(i.id())) continue;
+                still++; net += i.residualTxn();
+                boolean invoice = i.residualTxn() > 0;
+                LocalDate due = dueOf(company, i, terms);
+                String block = invoice ? blockedInvoices.get(blockKey(i)) : null;
+                if (block != null) problems.add("Invoice " + i.entryNumber() + " of vendor " + vendor + " was blocked for payment after the proposal: " + block);
+                items.add(Data.mapOf("document", i.entryNumber(), "kind", invoice ? "INVOICE" : "CREDIT", "itemDate", i.itemDate().toString(), "dueDate", due.toString(), "daysOverdue", invoice ? Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(due, dueUntil)) : 0L,
+                        "residual", i.residualTxn(), "due", invoice && !due.isAfter(dueUntil), "blocked", block));
+            }
+            boolean changed = proposed && (still != ids.size() || net != Data.lng(p, "amount"));
+            if (changed) problems.add("The open items of vendor " + vendor + " changed since the proposal; propose again.");
+            if (blocked.containsKey(vendor)) problems.add("Vendor " + vendor + " was blocked for payment after the proposal: " + blocked.get(vendor));
+            long amount = Data.lng(p, "amount"), t = Data.lng(p, "tds");
+            gross += amount; tds += t; bank += amount - t;
+            invoiceCount += items.stream().filter(m -> "INVOICE".equals(m.get("kind"))).count();
+            vendors.add(Data.mapOf("vendor", vendor, "currency", Data.str(p, "currency"), "amount", amount, "tds", t, "tdsCode", Data.str(p, "tdsCode"), "bank", amount - t, "daysOverdue", Data.lng(p, "daysOverdue"),
+                    "items", items, "changedSinceProposal", changed, "vendorBlock", blocked.get(vendor)));
+        }
+        List<Map<String, Object>> skipped = new ArrayList<>();
+        Object sk = run.data().get("skipped");
+        if (sk instanceof List<?> l) for (Object o : l) if (o instanceof Map<?, ?> m) { @SuppressWarnings("unchecked") Map<String, Object> mm = (Map<String, Object>) m; skipped.add(mm); }
+        return Data.mapOf("number", run.number(), "status", run.status(), "companyCode", company, "dueUntil", dueUntil.toString(), "postingDate", Data.str(run.data(), "postingDate"), "termsDays", terms,
+                "vendors", vendors, "skipped", skipped, "totalGross", gross, "totalTds", tds, "totalBank", bank, "invoices", invoiceCount, "problems", problems, "readyToPost", proposed && problems.isEmpty() && !vendors.isEmpty(),
+                "note", "Review only: nothing is posted here. Posting needs fi.payrun.post and the approval chain; it books the payment and clears the items. No bank file is produced (A-14).");
     }
 }

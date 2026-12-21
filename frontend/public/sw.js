@@ -1,4 +1,4 @@
-// Service worker of the AlphaVyne mobile maintenance screens: keeps the application shell available without a connection.
+// Service worker of AlphaVyne (PLATFORM-141): keeps the application shell available without a connection (installable on a phone or tablet).
 // It never caches API responses (the app keeps its own copy of the orders it has opened and its queue of changes, see offlineQueue.js).
 const CACHE = 'alphavyne-shell-v1';
 self.addEventListener('install', (e) => {

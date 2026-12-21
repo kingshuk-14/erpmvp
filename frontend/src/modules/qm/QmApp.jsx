@@ -8,9 +8,13 @@ import ModuleShell from '../../docs/ModuleShell.jsx';
 import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { docs, BASES, qm, records } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
+import { a1Page } from '../a1/A1Reports.jsx';
+import { ClaimCard, CertPdfButton, QmDashboard, QmResultsEntry, QmWarrantyAnalysis, QmWorklist, VisionStubNotice } from './QmPages.jsx';
 
 const NAV = [
   ['/qm/overview', 'Overview', 'qm.summary.read'],
+  ['/qm/dashboard', 'Quality dashboard', 'qm.dashboard.read'],
+  ['/qm/worklist', 'Worklist', 'qm.worklist.read'],
   ['/qm/inspplan', 'Inspection plans', 'qm.inspplan.read'],
   ['/qm/insplot', 'Inspection lots', 'qm.insplot.read'],
   ['/qm/ncr', 'Non-conformance reports', 'qm.ncr.read'],
@@ -21,6 +25,11 @@ const NAV = [
   ['/qm/calrec', 'Calibration records', 'qm.calrec.read'],
   ['/qm/warranty', 'Warranty claims', 'qm.warranty.read'],
   ['/qm/warranty-clusters', 'Defect clusters', 'qm.warranty.analyse'],
+  ['/qm/warranty-analysis', 'Warranty analysis', 'qm.warranty.analyse'],
+  ['/qm/supclaim', 'Supplier claims', 'qm.supclaim.read'],
+  ['/qm/sampletable', 'Sample-size tables', 'qm.sampletable.read'],
+  ['/qm/dynmod', 'Dynamic modification', 'qm.dynmod.read'],
+  ['/qm/skiplot', 'Skipped receipts', 'qm.skiplot.read'],
   ['/qm/vision', 'Vision inspection summary', 'qm.visionresult.read'],
   ['/qm/visionresult', 'Vision results', 'qm.visionresult.read'],
   ['/qm/spc', 'SPC charts', 'qm.spc.read'],
@@ -28,8 +37,15 @@ const NAV = [
   ['/qm/spcsample', 'SPC readings', 'qm.spcsample.read'],
   ['/qm/supplier-quality', 'Supplier quality', 'qm.supplier.read'],
   ['/qm/audit-export', 'Audit export', 'qm.auditexport.read'],
+  ['/qm/defect', 'Defects', 'qm.defect.read'],
+  ['/qm/ncritem', 'Non-conformance tasks', 'qm.ncritem.read'],
+  ['/qm/defect-pareto', 'Defect Pareto', 'qm.analysis.read'],
+  ['/qm/characteristic-history', 'Characteristic history', 'qm.analysis.read'],
+  ['/qm/batch-status', 'Batch quality status', 'qm.analysis.read'],
+  ['/qm/mastchar-where-used', 'Master characteristic where-used', 'qm.inspplan.read'],
 ];
 const R = '/qm';
+const QmDefectPareto = a1Page('qm-defect-pareto'), QmCharHistory = a1Page('qm-characteristic-history'), QmBatchStatus = a1Page('qm-batch-status'), QmMastcharWhereUsed = a1Page('qm-mastchar-where-used');
 const qty = (v) => showValue({ type: 'QTY' }, v / 1000);
 
 function Overview() {
@@ -198,6 +214,7 @@ function CertExtras({ doc }) {
   const pq = useQuery(() => qm.certPrint(doc.number), [doc.number, doc.version]);
   return (
     <>
+      <Card title="Download"><CertPdfButton number={doc.number} /></Card>
       <Card title="Certificate content">
         <Async q={pq}>{(p) => (
           <>
@@ -307,6 +324,7 @@ function VisionSummary() {
   return (
     <>
       <PageHeader title="Vision inspection summary" subtitle="Camera checkpoints per production line and process step: items passed, failed or waiting for a person to decide. A checkpoint is configuration (Reference data, Vision checkpoints)." />
+      <VisionStubNotice />
       <Card><div className="form-grid" role="group" aria-label="Filter"><label>Production line<input value={line} onChange={(e) => setLine(e.target.value)} /></label></div></Card>
       <Async q={q}>{(r) => (
         <Card title="Per checkpoint">
@@ -336,6 +354,10 @@ function LotExtras({ doc }) {
       {doc.data.origin === 'GOODS_RECEIPT' && (
         <p role="note" aria-label="Stock status">Goods receipt {doc.data.reference}. Where the receipt put its stock in quality inspection, the usage decision releases it to the receiving storage location (accept, accept with deviation) or blocks it (reject).</p>
       )}
+      {(doc.data.sampleNote || doc.data.dynLevel || doc.data.acceptNumber != null) && (
+        <p role="note" aria-label="Sampling">{doc.data.dynLevel ? `Inspection level ${doc.data.dynLevel}${doc.data.dynScoreBp != null ? ` (supplier score ${(doc.data.dynScoreBp / 100).toFixed(2)} %)` : ''}. ` : ''}{doc.data.acceptNumber != null ? `Accept at most ${doc.data.acceptNumber} defective, reject at ${doc.data.rejectNumber}. ` : ''}{doc.data.defectiveUnits != null ? `Defective units found: ${doc.data.defectiveUnits}. ` : ''}{doc.data.sampleNote ?? ''}</p>
+      )}
+      {can('qm.insplot.record') && ['CREATED', 'IN_INSPECTION'].includes(doc.status) && <p><Link className="btn" to={`${R}/results/${doc.number}`}>Enter all results</Link></p>}
       {doc.data.calibrationAlert && <p role="alert" aria-label="Calibration alert">Calibration alert: {doc.data.calibrationAlert}</p>}
       <IssueCertificate lot={doc} />
       {can('qm.flow.create') && ['REJECTED', 'ACCEPTED_DEVIATION'].includes(doc.status) && (
@@ -400,7 +422,7 @@ function WarrantyExtras({ doc }) {
   );
 }
 
-const extras = (doc, type) => (type.kind === 'WARRANTY' ? <WarrantyExtras doc={doc} /> : type.kind === 'NCR' ? <NcrExtras doc={doc} /> : type.kind === 'INSPLOT' ? <LotExtras doc={doc} /> : type.kind === 'CERT' ? <CertExtras doc={doc} /> : null);
+const extras = (doc, type) => (type.kind === 'WARRANTY' ? <WarrantyExtras doc={doc} /> : type.kind === 'NCR' ? <><NcrExtras doc={doc} /><ClaimCard ncr={doc} /></> : type.kind === 'INSPLOT' ? <LotExtras doc={doc} /> : type.kind === 'CERT' ? <CertExtras doc={doc} /> : null);
 
 export default function QmApp() {
   return (
@@ -409,6 +431,10 @@ export default function QmApp() {
         <Route element={<ModuleShell title="Quality Management (QM)" tag="Inspection plans, lots, usage decision, non-conformance" module="qm" nav={NAV} />}>
           <Route index element={<Navigate to="overview" replace />} />
           <Route path="overview" element={<Overview />} />
+          <Route path="dashboard" element={<QmDashboard />} />
+          <Route path="worklist" element={<QmWorklist />} />
+          <Route path="results/:lot" element={<QmResultsEntry />} />
+          <Route path="warranty-analysis" element={<QmWarrantyAnalysis />} />
           <Route path="receipt" element={<ReceiptLot />} />
           <Route path="capa" element={<CapaDue />} />
           <Route path="calibration" element={<CalibrationSchedule />} />
@@ -418,6 +444,10 @@ export default function QmApp() {
           <Route path="spc/:parameter" element={<SpcChart />} />
           <Route path="supplier-quality" element={<SupplierQuality />} />
           <Route path="audit-export" element={<AuditExport />} />
+          <Route path="defect-pareto" element={<QmDefectPareto />} />
+          <Route path="characteristic-history" element={<QmCharHistory />} />
+          <Route path="batch-status" element={<QmBatchStatus />} />
+          <Route path="mastchar-where-used" element={<QmMastcharWhereUsed />} />
           <Route path=":kind" element={<DocList module="qm" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="qm" route={R} />} />
           <Route path=":kind/:number" element={<DocDetail module="qm" route={R} extras={extras} />} />

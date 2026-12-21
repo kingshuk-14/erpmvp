@@ -1,0 +1,96 @@
+{
+  "_comment": "UNSIGNED configuration (A-13), NOT code, NOT auto-loaded. Source: the CA SME schedule of 2026-12-08 (Schedule II lives, 5% residual, SLM in books; Income-tax block rates WDV in book 2, which never posts to the ledger). signOffName, signOffMembership and signOffDate are deliberately ABSENT: the table is refused by depreciation runs and the ASSET_OPENING importer until the CA enters all three in Admin Console > Reference data > Asset classes, unless fi.asset.allow_unsigned_rates is true (dev/demo only). Each element of codes is the body of POST /api/config/reference/fi/ASSET_CLASS.",
+  "codes": [
+    {
+      "code": "IT-EQUIP",
+      "active": true,
+      "fields": {
+        "name": "Computers, laptops, servers",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 500,
+        "book2BlockRateBp": 4000,
+        "lifeBasis": "FIXED",
+        "effectiveFrom": "2026-04-01",
+        "defaultLifeMonths": 36
+      }
+    },
+    {
+      "code": "OFFICE-EQUIP",
+      "active": true,
+      "fields": {
+        "name": "Office equipment",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 500,
+        "book2BlockRateBp": 1500,
+        "lifeBasis": "FIXED",
+        "effectiveFrom": "2026-04-01",
+        "defaultLifeMonths": 60
+      }
+    },
+    {
+      "code": "FURNITURE",
+      "active": true,
+      "fields": {
+        "name": "Furniture and fixtures",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 500,
+        "book2BlockRateBp": 1000,
+        "lifeBasis": "FIXED",
+        "effectiveFrom": "2026-04-01",
+        "defaultLifeMonths": 120
+      }
+    },
+    {
+      "code": "ELECTRICAL",
+      "active": true,
+      "fields": {
+        "name": "Electrical installations",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 500,
+        "book2BlockRateBp": 1500,
+        "lifeBasis": "FIXED",
+        "effectiveFrom": "2026-04-01",
+        "defaultLifeMonths": 120
+      }
+    },
+    {
+      "code": "AIRCON",
+      "active": true,
+      "fields": {
+        "name": "Air conditioners (plant)",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 500,
+        "book2BlockRateBp": 1500,
+        "lifeBasis": "FIXED",
+        "effectiveFrom": "2026-04-01",
+        "defaultLifeMonths": 180
+      }
+    },
+    {
+      "code": "LEASEHOLD",
+      "active": true,
+      "fields": {
+        "name": "Leasehold improvements (shorter of lease term and useful life; no residual)",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 0,
+        "book2BlockRateBp": 1500,
+        "lifeBasis": "SHORTER_OF_LEASE_AND_LIFE",
+        "effectiveFrom": "2026-04-01"
+      }
+    },
+    {
+      "code": "BUILDING",
+      "active": true,
+      "fields": {
+        "name": "Building (only if owned; 30 or 60 years per the CA, set the life on the asset)",
+        "defaultMethod": "STRAIGHT_LINE",
+        "residualBp": 500,
+        "book2BlockRateBp": 1000,
+        "lifeBasis": "FIXED",
+        "effectiveFrom": "2026-04-01",
+        "defaultLifeMonths": 360,
+        "ownedOnly": true
+      }
+    }
+  ]
+}

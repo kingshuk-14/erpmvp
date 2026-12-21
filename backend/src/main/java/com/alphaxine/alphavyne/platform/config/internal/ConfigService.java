@@ -41,6 +41,7 @@ public class ConfigService implements ConfigApi {
     private final Map<String, ConfigKeySpec> specs = new TreeMap<>();
     private final boolean fourEyes;
     private final byte[] transportKey;
+    private List<com.alphaxine.alphavyne.platform.config.api.ConfigChangeGuard> guards = List.of();
 
     public ConfigService(ConfigStore store, AuditLog audit, Clock clock, List<ConfigKeyProvider> providers,
                          @Value("${alphavyne.config.four-eyes:false}") boolean fourEyes,
@@ -55,6 +56,16 @@ public class ConfigService implements ConfigApi {
                 if (specs.put(s.key(), s) != null) throw new IllegalStateException("Config key declared twice: " + s.key());
             }
         }
+    }
+
+    /** Module guards over configuration changes (A-1301): set by the container, none in a plain unit test. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGuards(List<com.alphaxine.alphavyne.platform.config.api.ConfigChangeGuard> guards) { this.guards = guards == null ? List.of() : guards; }
+
+    private void guard(String key, String scope, Object value) {
+        List<String> problems = new ArrayList<>();
+        for (var g : guards) problems.addAll(g.check(key, scope, value, this));
+        if (!problems.isEmpty()) throw new PlatformException.Invalid(problems);
     }
 
     // ---- reading (api) -----------------------------------------------------------------------------------------
@@ -101,6 +112,7 @@ public class ConfigService implements ConfigApi {
         String sc = normScope(scope);
         List<String> problems = validateValue(spec, value);
         if (!problems.isEmpty()) throw new PlatformException.Invalid(problems);
+        guard(key, sc, value);
         Optional<ConfigItem> old = store.draft(key, sc);
         old.ifPresent(d -> store.setStatus(key, sc, d.version(), ConfigItem.DISCARDED, null, null));
         ConfigItem item = new ConfigItem(key, sc, store.maxVersion(key, sc) + 1, ConfigItem.DRAFT, value,
@@ -126,6 +138,7 @@ public class ConfigService implements ConfigApi {
         String sc = normScope(scope);
         ConfigItem d = store.draft(key, sc).orElseThrow(() -> new PlatformException.NotFound("There is no draft to activate."));
         if (d.version() != version) throw new PlatformException.Conflict("The draft changed (now version " + d.version() + "); review it again.");
+        guard(key, sc, d.value());
         if (fourEyes && d.createdBy().equals(actor)) {
             throw new PlatformException.Forbidden("Four-eyes rule: a different user must activate a draft you created.");
         }
@@ -186,6 +199,35 @@ public class ConfigService implements ConfigApi {
         }
         audit.record(AuditEvent.of(actor, "config", "BUNDLE_IMPORTED", "config_bundle", null).withDetail(drafts + " drafts created"));
         return drafts;
+    }
+
+    /**
+     * Compares a signed bundle (for example from the test system) with the ACTIVE configuration here and changes nothing (PLATFORM-082): items only in the bundle, items only here
+     * and items whose value differs. The signature is verified first, so a tampered bundle is refused and never shown.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> diffBundle(Map<String, Object> bundle) {
+        byte[] key = requireTransportKey();
+        if (bundle == null || !BUNDLE_FORMAT.equals(bundle.get("format")) || !(bundle.get("items") instanceof List<?> items) || !(bundle.get("signature") instanceof String sig)) throw new PlatformException.Invalid("Not a configuration bundle.");
+        if (!MessageDigest.isEqual(sign(key, items).getBytes(StandardCharsets.UTF_8), sig.getBytes(StandardCharsets.UTF_8))) throw new PlatformException.Invalid("Bundle signature is invalid; it was altered or signed with a different key.");
+        Map<String, Object> there = new TreeMap<>(), here = new TreeMap<>();
+        for (Object o : items) {
+            if (!(o instanceof Map<?, ?> m) || !(m.get("key") instanceof String k) || !(m.get("scope") instanceof String sc)) throw new PlatformException.Invalid("Bundle contains a malformed item.");
+            there.put(k + "@" + sc, m.get("value"));
+        }
+        store.current().stream().filter(i -> ConfigItem.ACTIVE.equals(i.status())).forEach(i -> here.put(i.key() + "@" + i.scope(), i.value()));
+        List<Object> added = new ArrayList<>(), removed = new ArrayList<>(), changed = new ArrayList<>();
+        int same = 0;
+        for (Map.Entry<String, Object> e : there.entrySet()) {
+            if (!here.containsKey(e.getKey())) added.add(Map.of("item", e.getKey(), "bundle", String.valueOf(canonical(e.getValue()))));
+            else if (!canonical(here.get(e.getKey())).equals(canonical(e.getValue()))) changed.add(Map.of("item", e.getKey(), "here", canonical(here.get(e.getKey())), "bundle", canonical(e.getValue())));
+            else same++;
+        }
+        for (Map.Entry<String, Object> e : here.entrySet()) if (!there.containsKey(e.getKey())) removed.add(Map.of("item", e.getKey(), "here", canonical(e.getValue())));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("onlyInBundle", added); out.put("onlyHere", removed); out.put("different", changed); out.put("same", same);
+        out.put("exportedAt", bundle.get("exportedAt"));
+        return out;
     }
 
     private byte[] requireTransportKey() {

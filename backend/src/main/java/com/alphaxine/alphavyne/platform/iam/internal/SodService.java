@@ -92,7 +92,7 @@ public class SodService implements SodGuard {
     @Transactional(readOnly = true)
     public List<Violation> violations() {
         List<Violation> out = new ArrayList<>();
-        Map<String, Set<String>> rolePerms = iam.rolePermissions();
+        Map<String, Set<String>> rolePerms = iam.effectiveRolePermissions();   // composite roles: a role holds what the roles it includes hold
         Map<String, Set<String>> userRoles = iam.allUserRoles();
         for (IamStore.User u : iam.users()) {
             if (!u.active()) continue;
@@ -128,12 +128,13 @@ public class SodService implements SodGuard {
     @Override
     public void afterRoleChange(String roleCode) {
         if (!enforce()) return;
-        Set<String> perms = iam.rolePermissions().getOrDefault(roleCode, Set.of());
+        Set<String> perms = iam.effectiveRolePermissions().getOrDefault(roleCode, Set.of());
         List<Doc> c = conflicts(perms);
         if (!c.isEmpty()) throw new PlatformException.Invalid("Segregation of duties: role " + roleCode + " would hold both sides of rule " + c.get(0).number() + ".");
         Map<String, Set<String>> userRoles = iam.allUserRoles();
+        boolean composites = !iam.roleIncludes().isEmpty();   // a role that includes this one changes too: re-check every user
         for (IamStore.User u : iam.users()) {
-            if (userRoles.getOrDefault(u.id(), Set.of()).contains(roleCode)) afterUserChange(u.id(), u.username());
+            if (composites || userRoles.getOrDefault(u.id(), Set.of()).contains(roleCode)) afterUserChange(u.id(), u.username());
         }
     }
 
@@ -150,6 +151,11 @@ public class SodService implements SodGuard {
             {"SOD-IV-APPROVE", "mm.iv.post", "workflow.approval.level1", "Who posts vendor invoices should not approve blocked ones or payment runs"},
             {"SOD-IV-PAY", "mm.iv.post", "fi.payrun.post", "Who posts vendor invoices should not release payments"},
             {"SOD-SUPPLIER", "src.supplier_reg.create", "src.supplier_reg.approve", "Who registers a supplier should not approve the registration"},
+            {"SOD-VBANK-APPLY", "fi.vendor_bank_change.create", "fi.vendorbankchange.apply", "Who raises a vendor bank change should not apply it (A-1302)"},
+            {"SOD-VBANK-PAY", "fi.vendorbankchange.apply", "fi.vendorpayment.post", "Who verifies vendor bank details should not post vendor payments (A-1302)"},
+            {"SOD-NONPO-POST", "fi.nonpo_invoice.create", "fi.nonpoinvoice.post", "Who enters a vendor invoice without PO should not post it (A-1302)"},
+            {"SOD-CLAIM-APPROVE", "fi.expense_claim.create", "fi.expenseclaim.approve", "Who types an expense claim should not approve it (A-1302)"},
+            {"SOD-CLAIM-PAY", "fi.expenseclaim.approve", "fi.expenseclaim.pay", "Who approves an expense claim should not pay it (A-1302)"},
             {"SOD-ASSET-DEP", "fi.asset.create", "fi.asset.depreciate", "Who creates assets should not run depreciation"},
         };
         int n = 0;

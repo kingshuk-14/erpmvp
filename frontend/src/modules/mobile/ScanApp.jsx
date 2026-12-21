@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useParams } from 'react-router-dom';
 import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
+import { Tile } from '../../components/Tile.jsx';
 import { BASES, docs, wm } from '../../docs/docApi.js';
 import { binOf, isBinLabel, parseGs1 } from './gs1.js';
 import { clientRef, enqueue, flush, logOutcome, queue, readCache, writeCache } from './scanQueue.js';
@@ -30,10 +31,10 @@ function useSync(onSynced) {
 
 function Banner({ s }) {
   return (
-    <div role="status" aria-label="Sync status" className="card" style={{ padding: '.5rem .75rem', margin: '.5rem 0', background: s.online ? '#eef6ee' : '#fdf1e3' }}>
+    <Tile dense role="status" aria-label="Sync status" fill={s.online ? 'success' : 'warning'}>
       <strong>{s.online ? 'Online' : 'Offline'}</strong>
       {s.waiting > 0 ? <> - {s.waiting} scan(s) waiting to be sent. {s.online && <button className="btn" onClick={s.sync}>Sync now</button>}</> : <> - all scans sent.</>}
-    </div>
+    </Tile>
   );
 }
 
@@ -59,10 +60,10 @@ function SessionList() {
       {rows.length === 0 ? <p>No open scan sessions. Create one in the warehouse module (Scan sessions).</p> : (
         <ul aria-label="Open scan sessions" style={{ listStyle: 'none', padding: 0 }}>
           {rows.map((o) => (
-            <li key={o.number} className="card" style={{ padding: '.75rem', margin: '.5rem 0' }}>
+            <Tile as="li" dense key={o.number}>
               <Link to={`/m/scan/${o.number}`} style={{ fontWeight: 600 }}>{o.number}</Link> - {PROCESS[o.data.process] ?? o.data.process}<br />
               <span className="muted">{o.data.plant}/{o.data.storageLocation}{o.data.reference ? ` - ${o.data.reference}` : ''}</span>
-            </li>
+            </Tile>
           ))}
         </ul>
       )}
@@ -151,9 +152,9 @@ function Session() {
         {log.length === 0 ? <p>Nothing scanned yet.</p> : (
           <ul style={{ listStyle: 'none', padding: 0 }}>
             {[...log].reverse().map((x) => (
-              <li key={x.id} className="card" style={{ padding: '.4rem .6rem', margin: '.3rem 0', background: x.status === 'REJECTED' ? '#fbeaea' : x.status === 'QUEUED' ? '#fdf1e3' : '#eef6ee' }}>
+              <Tile as="li" dense key={x.id} fill={x.status === 'REJECTED' ? 'error' : x.status === 'QUEUED' ? 'warning' : 'success'}>
                 <strong>{x.status}</strong> {x.code} @ {x.bin} {x.qty ? `x ${x.qty}` : ''}<br /><span className="small">{x.message}</span>
-              </li>
+              </Tile>
             ))}
           </ul>
         )}

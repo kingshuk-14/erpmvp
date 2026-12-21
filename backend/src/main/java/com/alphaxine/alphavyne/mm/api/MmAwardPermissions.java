@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 public class MmAwardPermissions implements PermissionProvider {
     @Override
     public List<PermissionDef> permissions() {
-        return RecordPermissions.forModule(new MmAwardTypes(), new PermissionDef(MmAwardTypes.P_HANDOFF, "Hand an awarded sourcing event over to purchasing (price conditions and vendor purchasing data)"));
+        return RecordPermissions.forModule(new MmAwardTypes(), new PermissionDef(MmAwardTypes.P_HANDOFF, "Hand an awarded sourcing event over to purchasing (price conditions and vendor purchasing data)"),
+                new PermissionDef("mm.po.price_override", "Enter a manual purchase-order price that differs from the purchasing price condition (a reason is mandatory, A-342)"));
     }
 }

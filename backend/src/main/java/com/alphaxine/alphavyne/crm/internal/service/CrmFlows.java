@@ -2,6 +2,9 @@ package com.alphaxine.alphavyne.crm.internal.service;
 
 import com.alphaxine.alphavyne.crm.api.CrmDocTypes;
 import com.alphaxine.alphavyne.crm.api.CrmPermissions;
+import com.alphaxine.alphavyne.crm.api.CrmW1;
+import com.alphaxine.alphavyne.platform.config.api.ConfigApi;
+import com.alphaxine.alphavyne.platform.masterdata.api.PartnerRegistry;
 import com.alphaxine.alphavyne.fi.api.ReceivablesApi;
 import com.alphaxine.alphavyne.platform.common.PlatformException;
 import com.alphaxine.alphavyne.platform.common.records.Data;
@@ -26,12 +29,29 @@ public class CrmFlows {
     private final CrmRules rules;
     private final SalesApi sales;
     private final ReceivablesApi receivables;
+    private final PartnerRegistry partners;
+    private final ConfigApi config;
 
-    public CrmFlows(DocEngine engine, CrmRules rules, SalesApi sales, ReceivablesApi receivables) {
+    public CrmFlows(DocEngine engine, CrmRules rules, SalesApi sales, ReceivablesApi receivables) { this(engine, rules, sales, receivables, null, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CrmFlows(DocEngine engine, CrmRules rules, SalesApi sales, ReceivablesApi receivables, PartnerRegistry partners, ConfigApi config) {
         this.engine = engine;
         this.rules = rules;
         this.sales = sales;
         this.receivables = receivables;
+        this.partners = partners;
+        this.config = config;
+    }
+
+    /** CRM-014: with crm.lead.create_customer_enabled on, a lead converted without a customer gets one created from its organisation (or name), country, e-mail and phone; the new customer is then used on the opportunity and the contact. */
+    private String customerFor(ConvertRequest r, Doc lead, Principal by) {
+        if (r.customer() != null && !r.customer().isBlank()) return r.customer();
+        if (config == null || partners == null || !config.bool(CrmW1.CFG_CREATE_ACCOUNT, null)) return null;
+        if (!by.has(CrmW1.P_CREATE_CUSTOMER)) throw new PlatformException.Forbidden("Creating the customer while converting a lead needs the permission " + CrmW1.P_CREATE_CUSTOMER + ".");
+        String name = Data.str(lead.data(), "organisation") != null ? Data.str(lead.data(), "organisation") : Data.str(lead.data(), "name");
+        String country = Data.str(lead.data(), "country");
+        return partners.createCustomer(name, country == null || country.isBlank() ? null : country.trim().toUpperCase(java.util.Locale.ROOT), Data.str(lead.data(), "email"), Data.str(lead.data(), "phone"), by.username());
     }
 
     public record ConvertRequest(String lead, String customer, String opportunityName, String stage, String currency, String expectedClose) {}
@@ -41,9 +61,11 @@ public class CrmFlows {
     public Map<String, Object> convertLead(ConvertRequest r, Principal by) {
         Doc lead = engine.get("crm", CrmDocTypes.LEAD, r.lead(), by);
         if (!List.of("NEW", "QUALIFIED").contains(lead.status())) throw new PlatformException.Conflict("Lead " + lead.number() + " is " + lead.status() + "; only a new or qualified lead can be converted.");
+        String customer = customerFor(r, lead, by);
         Map<String, Object> o = new LinkedHashMap<>();
         o.put("name", r.opportunityName() == null || r.opportunityName().isBlank() ? (Data.str(lead.data(), "organisation") != null ? Data.str(lead.data(), "organisation") : Data.str(lead.data(), "name")) + " opportunity" : r.opportunityName());
-        if (r.customer() != null && !r.customer().isBlank()) o.put("customer", r.customer());
+        if (customer != null && !customer.isBlank()) o.put("customer", customer);
+        if (config != null && config.bool(CrmW1.CFG_CREATE_ACCOUNT, null) && Data.str(lead.data(), "owner") != null) o.put("owner", Data.str(lead.data(), "owner"));
         o.put("lead", lead.number()); o.put("stage", r.stage()); o.put("currency", r.currency() == null || r.currency().isBlank() ? "INR" : r.currency());
         if (r.expectedClose() != null && !r.expectedClose().isBlank()) o.put("expectedClose", r.expectedClose());
         if (lead.data().get("estimatedValue") != null) o.put("estimatedValue", lead.data().get("estimatedValue"));
@@ -51,11 +73,13 @@ public class CrmFlows {
         Map<String, Object> c = new LinkedHashMap<>();
         c.put("name", Data.str(lead.data(), "name")); c.put("lead", lead.number());
         for (String k : new String[] {"email", "phone"}) if (Data.str(lead.data(), k) != null) c.put(k, Data.str(lead.data(), k));
-        if (r.customer() != null && !r.customer().isBlank()) c.put("customer", r.customer());
+        if (customer != null && !customer.isBlank()) c.put("customer", customer);
         Doc contact = engine.create("crm", CrmDocTypes.CONTACT, c, null, by);
         engine.transition("crm", CrmDocTypes.LEAD, lead.number(), "convert", Map.of("opportunity", opp.number()), by);
         engine.follow(lead, "CRM_OPPORTUNITY", opp.number(), null, by.username());
-        return Data.mapOf("opportunity", opp.number(), "contact", contact.number());
+        Map<String, Object> out = Data.mapOf("opportunity", opp.number(), "contact", contact.number());
+        if (customer != null && (r.customer() == null || r.customer().isBlank())) out.put("customerCreated", customer);
+        return out;
     }
 
     /** Re-evaluates a lead's score (after activities were completed). */

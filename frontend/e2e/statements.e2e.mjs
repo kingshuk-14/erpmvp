@@ -1,4 +1,4 @@
-// Browser end-to-end of statements depth: cash flow, comparative statements, drill-down. Restart the dev harness first.
+// Browser end-to-end of statements depth: cash flow, comparative statements, drill-down. Restart the stand-in harness first.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);

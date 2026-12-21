@@ -8,7 +8,7 @@ backend/     Spring Boot 3.3 / Java 21 / JDBC / Flyway modular monolith (REST AP
              src/main/java/.../platform/{iam,org,config,masterdata,numbering,audit,ai,shell,security,common}
              src/main/resources/db/migration/<module>/  one schema + one Flyway history per module
              db-tests/            run.sh (fi invariants) and platform.sh (platform schemas + Jdbc SQL check) against real PostgreSQL
-             dev-harness/         offline build/test without Maven (see dev-harness/README.txt)
+             standin/             stand-in build/test without Maven (see standin/README.txt)
 deploy/      pgvector init script, Keycloak starter realm
 docs/        ARCHITECTURE.md (contract), STATUS.md (what is verified), DECISIONS.md, backlog.csv
 docker-compose.yml          dev: db + backend + frontend
@@ -60,9 +60,12 @@ Configuration: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `INITIAL_FISCAL_YEAR` (defaul
 
 Errors are always `{"errors": ["…"]}`: **422** business rule, **400** malformed request, **409** rejected by a database constraint.
 
-## Verification status — please read
+## Evidence status — please read
 Maven Central was unreachable where this was built, so **the Spring Boot application was never built with Maven or started**.
 `docs/STATUS.md` is the authoritative, itemised record (compiled vs unit-tested vs PostgreSQL vs browser, with counts, and what is NOT verified).
-Short form: 140 backend tests pass under `backend/dev-harness/build.sh` (javac + stand-ins for Spring), 24 + 48 checks pass on real PostgreSQL 16
-(`db-tests/run.sh`, `db-tests/platform.sh`), 19 vitest tests pass, and 19 browser end-to-end checks pass against the dev harness.
+Short form (stand-in evidence, not `mvn verify`): 140 backend tests pass under `backend/standin/build.sh` (javac + stand-ins for Spring), 24 + 48 checks pass on real PostgreSQL 16
+(`db-tests/run.sh`, `db-tests/platform.sh`), 19 vitest tests pass, and 19 browser end-to-end checks pass against the stand-in harness.
 First things to run on a normal machine: `cd backend && mvn verify`, then `docker compose up --build`.
+
+### Regression command and evidence standard
+`backend/db-tests/pilot-scenarios.sh` is the one command that runs the six pilot scenarios (procure-to-pay with TDS payable, order-to-cash with TDS receivable, project-to-margin, hire-to-onboard, timesheet-to-invoice with unbilled revenue, period close) on a real PostgreSQL 16 and writes `pilot-scenarios.json`, a human summary and a prefilled evidence block to `$OUT/regression`. It does not run under Maven or Spring. Every change records its evidence in the format of `docs/EVIDENCE_TEMPLATE.md`; the old "offline" and "stub" wordings for a stand-in run are banned (`deploy/lint/wording-lint.sh`).

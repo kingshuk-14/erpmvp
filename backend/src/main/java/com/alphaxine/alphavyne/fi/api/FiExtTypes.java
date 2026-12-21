@@ -28,7 +28,8 @@ final class FiExtTypes {
 
     static List<RefKind> refKinds() {
         return List.of(new RefKind(MODULE, TREASURY_ACCOUNT, "Treasury cash accounts (code = GL account of a bank or cash balance that counts in the cash position; optional minimum balance)",
-                        List.of(new Field("companyCode", "Company code", Type.COMPANY, true), new Field("name", "Name (bank, purpose)", Type.TEXT, false), new Field("minBalance", "Minimum balance in the company currency (minor units); the forecast warns below it", Type.MONEY, false)), "treasuryaccount"),
+                        List.of(new Field("companyCode", "Company code", Type.COMPANY, true), new Field("name", "Name (bank, purpose)", Type.TEXT, false), new Field("minBalance", "Minimum balance in the company currency (minor units); the forecast warns below it", Type.MONEY, false),
+                        new Field("currency", "Currency of a foreign-currency bank account (blank = the company currency): the cash position then also shows the balance in this transaction currency (no revaluation)", Type.CURRENCY, false)), "treasuryaccount"),
                 new RefKind(MODULE, IC_PARTNER, "Intercompany partners (code = business partner number that stands for a group company in the other companies' books)",
                 List.of(new Field("companyCode", "Group company this partner represents", Type.COMPANY, true)), "icpartner"));
     }

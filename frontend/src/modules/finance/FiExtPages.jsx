@@ -15,7 +15,8 @@ export function IcElimPanel({ doc }) {
   return (
     <>
       <Card title="Intercompany reconciliation and eliminations">
-        {pairs.length === 0 ? <Empty>No open intercompany balances at the date.</Empty> : (
+        {doc.data?.noPartners && <div className="alert amber" role="note" data-testid="ic-no-partners">{doc.data.note}</div>}
+        {pairs.length === 0 ? <Empty>{doc.data?.noPartners ? 'Nothing to eliminate: no intercompany partner is configured.' : 'No open intercompany balances at the date.'}</Empty> : (
           <table className="tbl compact" aria-label="Intercompany pairs">
             <thead><tr><th>Receivable in</th><th>Payable in</th><th>Currency</th><th className="r">Receivable</th><th className="r">Payable</th><th className="r">Eliminated</th><th className="r">Difference</th><th className="r">Eliminated (group)</th><th>Status</th></tr></thead>
             <tbody>{pairs.map((p, i) => (
@@ -53,17 +54,18 @@ export function TreasuryPage() {
             <p role="status" aria-label="Cash position">Company {t.company}, {t.currency}, as of {t.asOf}: <strong className="num">{money(t.cashPosition)}</strong>. Bank connection: <Badge tone={t.bankLive ? 'green' : 'gray'}>{t.bankConnection}</Badge></p>
             {!t.configured ? <Empty>No treasury cash accounts are configured for this company.</Empty> : (
               <table className="tbl compact" aria-label="Cash accounts">
-                <thead><tr><th>Account</th><th>Name</th><th className="r">Book balance</th><th className="r">Bank balance</th><th className="r">Difference</th></tr></thead>
-                <tbody>{t.accounts.map((a) => <tr key={a.account}><td className="mono">{a.account}</td><td>{a.name ?? ''}</td><td className="r num">{money(a.bookBalance)}</td><td className="r num">{a.bankBalance == null ? 'n/a' : money(a.bankBalance)}</td><td className="r num">{a.difference == null ? '' : money(a.difference)}</td></tr>)}</tbody>
+                <thead><tr><th>Account</th><th>Name</th><th className="r">Book balance</th><th className="r">Balance in account currency</th><th className="r">Bank balance</th><th className="r">Difference</th></tr></thead>
+                <tbody>{t.accounts.map((a) => <tr key={a.account}><td className="mono">{a.account}</td><td>{a.name ?? ''}</td><td className="r num">{money(a.bookBalance)}</td><td className="r num">{a.currency ? `${a.currency} ${money(a.bookBalanceTxn)}` : ''}</td><td className="r num">{a.bankBalance == null ? 'n/a' : money(a.bankBalance)}</td><td className="r num">{a.difference == null ? '' : money(a.difference)}</td></tr>)}</tbody>
               </table>
             )}
           </Card>
           <Card title="Weekly forecast">
             {t.warnings.map((w) => <div key={w} className="alert error" role="alert">{w}</div>)}
             <table className="tbl compact" aria-label="Cash forecast">
-              <thead><tr><th>Week</th><th>From</th><th>To</th><th className="r">Inflow</th><th className="r">Outflow</th><th className="r">Closing</th></tr></thead>
-              <tbody>{t.forecast.map((w) => <tr key={w.week}><td>{w.week}</td><td>{w.from}</td><td>{w.to}</td><td className="r num">{money(w.inflow)}</td><td className="r num">{money(w.outflow)}</td><td className="r num">{money(w.closing)} {w.belowMinimum && <Badge tone="red">below minimum</Badge>}</td></tr>)}</tbody>
+              <thead><tr><th>Week</th><th>From</th><th>To</th><th className="r">Inflow (open items)</th><th className="r">Outflow (open items)</th>{t.commitmentsIncluded && <th className="r">Outflow (purchase commitments)</th>}{t.commitmentsIncluded && <th className="r">Inflow (commitments)</th>}<th className="r">Closing</th></tr></thead>
+              <tbody>{t.forecast.map((w) => <tr key={w.week}><td>{w.week}</td><td>{w.from}</td><td>{w.to}</td><td className="r num">{money(w.inflow)}</td><td className="r num">{money(w.outflow)}</td>{t.commitmentsIncluded && <td className="r num">{money(w.commitmentOutflow)}</td>}{t.commitmentsIncluded && <td className="r num">{money(w.commitmentInflow)}</td>}<td className="r num">{money(w.closing)} {w.belowMinimum && <Badge tone="red">below minimum</Badge>}</td></tr>)}</tbody>
             </table>
+            <p className="muted small" role="note">{t.basis}{t.commitmentsIncluded ? ` Commitments in the forecast: ${(t.commitments ?? []).map((c) => `${c.source} ${c.count} item(s), ${money(c.total)}${c.beyondHorizon ? `, ${c.beyondHorizon} beyond the horizon` : ''}`).join('; ') || 'none'}.` : ''}</p>
           </Card>
         </>
       )}</Async>
@@ -161,7 +163,7 @@ export function TdsPage() {
       const r = await http('GET', `/api/finance/tds/payable/extract?company=${c}&taxYear=${encodeURIComponent(ex.taxYear)}${ex.quarter ? `&quarter=${ex.quarter}` : ''}`);
       const url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv' }));
       const a = document.createElement('a'); a.href = url; a.download = r.fileName; a.click(); URL.revokeObjectURL(url);
-      setExMsg(`${r.label}: ${r.csv.trim().split('\n').length - 1} row(s) in ${r.fileName}`);
+      setExMsg(`${r.label}: ${(() => { const ls = r.csv.trim().split('\n'); return ls.length - (ls[0].startsWith('TDS data extract') ? 2 : 1); })()} row(s) in ${r.fileName}`);
     } catch (x) { setExMsg(String(x.message ?? x)); }
   }
   const [form, setForm] = useState({ party: '', code: '', date: new Date().toISOString().slice(0, 10), gross: '', tax: '' });

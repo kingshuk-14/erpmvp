@@ -17,6 +17,8 @@ final class HcmFix {
 
     HcmFix() { e = ErpEnv.inMemory(); }
 
+    HcmFix(ErpEnv e) { this.e = e; }
+
     /** With a fixed clock, for tests of accrual as of a date. */
     HcmFix(java.time.Clock clock) { e = ErpEnv.inMemory(clock); }
 

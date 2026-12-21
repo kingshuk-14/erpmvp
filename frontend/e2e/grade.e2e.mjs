@@ -1,4 +1,4 @@
-// Browser end-to-end of WP-04 (grade cost rates): timesheet approval needs a grade, labour cost of a project at grade rates, booking to Controlling, the HOURS and GOODS margin and quote costing by grade (demo data). Run against the dev harness (restart it first):
+// Browser end-to-end of WP-04 (grade cost rates): timesheet approval needs a grade, labour cost of a project at grade rates, booking to Controlling, the HOURS and GOODS margin and quote costing by grade (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node grade.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -68,7 +68,7 @@ await step('setup: cost centre, two cost rates of grade G2 (the rate changes on 
 
 await step('approving the timesheet of an employee without a grade is refused with a clear message in the browser, and the sheet stays submitted', async () => {
   await go('/hcm/timesheet/' + TS1);
-  await page.getByRole('button', { name: 'Approve' }).first().click();
+  await page.getByRole('button', { name: 'Approve', exact: true }).first().click();
   await page.getByText(/has no grade, so the hours of timesheet/).waitFor();
   expect(must(await api('/api/hcm/docs/TIMESHEET/' + TS1), 'sheet').status === 'SUBMITTED', 'still submitted');
 });
@@ -76,7 +76,7 @@ await step('approving the timesheet of an employee without a grade is refused wi
 await step('after the grade is set by a job change the browser approval goes through', async () => {
   must(await api(`/api/hcm/docs/EMPLOYEE/${ANNA}/actions/changejob`, 'POST', { params: { effectiveDate: today, changeType: 'OTHER', grade: 'G2' } }), 'changejob');
   await go('/hcm/timesheet/' + TS1);
-  await page.getByRole('button', { name: 'Approve' }).first().click();
+  await page.getByRole('button', { name: 'Approve', exact: true }).first().click();
   await expectStatus('APPROVED');
 });
 async function expectStatus(s) {

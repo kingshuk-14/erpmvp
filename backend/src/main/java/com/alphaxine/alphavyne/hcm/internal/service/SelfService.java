@@ -71,7 +71,7 @@ public class SelfService {
         boolean all = by.has(com.alphaxine.alphavyne.hcm.api.HcmPermissions.SCOPE_ALL);
         java.util.Set<String> visible = new java.util.LinkedHashSet<>();
         if (all) for (Doc e : core.all(EMPLOYEE, "ACTIVE")) visible.add(e.number());
-        else if (me != null) { visible.add(me.number()); visible.addAll(core.teamOf(me.number())); }
+        else if (me != null) { visible.add(me.number()); visible.addAll(core.teamFor(by, "hcm.LEAVE")); }
         List<String> days = new ArrayList<>();
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) days.add(d.toString());
         Map<String, Long> away = new java.util.LinkedHashMap<>();
@@ -99,9 +99,10 @@ public class SelfService {
         List<Map<String, Object>> out = new ArrayList<>();
         Doc me = core.employeeOf(by).orElse(null);
         java.util.Set<String> team = me == null ? java.util.Set.of() : core.teamOf(me.number());
+        java.util.Set<String> leaveTeam = core.teamFor(by, "hcm.LEAVE"), sheetTeam = core.teamFor(by, "hcm.TIMESHEET");
         String n = me == null ? "-" : me.number();
-        for (Doc l : core.all(LEAVE, "SUBMITTED")) if (team.contains(Data.str(l.data(), "employee")) && by.has(P_LEAVE_DECIDE)) out.add(item("Leave to decide", l, Data.str(l.data(), "leaveType") + " " + Data.str(l.data(), "fromDate") + " to " + Data.str(l.data(), "toDate") + " (" + Data.lng(l.data(), "days") + " days)", Data.str(l.data(), "employee"), Data.str(l.data(), "fromDate")));
-        for (Doc t : core.all(TIMESHEET, "SUBMITTED")) if (team.contains(Data.str(t.data(), "employee")) && by.has(P_TS_DECIDE)) out.add(item("Timesheet to decide", t, "Week of " + Data.str(t.data(), "weekStart"), Data.str(t.data(), "employee"), Data.str(t.data(), "weekStart")));
+        for (Doc l : core.all(LEAVE, "SUBMITTED")) if (leaveTeam.contains(Data.str(l.data(), "employee")) && by.has(P_LEAVE_DECIDE)) out.add(item("Leave to decide", l, Data.str(l.data(), "leaveType") + " " + Data.str(l.data(), "fromDate") + " to " + Data.str(l.data(), "toDate") + " (" + Data.lng(l.data(), "days") + " days)", Data.str(l.data(), "employee"), Data.str(l.data(), "fromDate")));
+        for (Doc t : core.all(TIMESHEET, "SUBMITTED")) if (sheetTeam.contains(Data.str(t.data(), "employee")) && by.has(P_TS_DECIDE)) out.add(item("Timesheet to decide", t, "Week of " + Data.str(t.data(), "weekStart"), Data.str(t.data(), "employee"), Data.str(t.data(), "weekStart")));
         for (Doc r : core.all(REVIEW)) {
             if (n.equals(Data.str(r.data(), "employee")) && "DRAFT".equals(r.status())) out.add(item("Self-assessment due", r, "Review cycle " + Data.str(r.data(), "cycle"), n, null));
             if (n.equals(Data.str(r.data(), "reviewer")) && "SELF_DONE".equals(r.status())) out.add(item("Manager assessment due", r, "Review of " + Data.str(r.data(), "employee"), Data.str(r.data(), "employee"), null));

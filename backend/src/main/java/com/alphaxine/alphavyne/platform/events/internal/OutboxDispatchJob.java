@@ -15,5 +15,5 @@ public class OutboxDispatchJob implements ScheduledJob {
 
     @Override public Duration interval() { return Duration.ofSeconds(5); }
 
-    @Override public void run() { outbox.dispatch(200); }
+    @Override public void run() { outbox.dispatch(com.alphaxine.alphavyne.platform.common.jobs.JobParameters.bounded("batch", 200, 1, 5000)); }
 }

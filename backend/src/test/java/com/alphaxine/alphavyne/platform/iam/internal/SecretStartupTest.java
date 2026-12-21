@@ -41,23 +41,23 @@ class SecretStartupTest {
     }
 
     @Test void startupGuardThrowsForAMissingSecretInProdAndPassesInDev() {
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new StartupGuard("json-logs", "local", "", MFA, 1, false, "skip", NO_REFS));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new StartupGuard("json-logs", "local", "", MFA, 1, false, "skip", false, "", NO_REFS));
         assertTrue(e.getMessage().contains("JWT_SECRET is not set"));
-        new StartupGuard("dev", "local", "", "", 1, false, "on-start", NO_REFS);
-        new StartupGuard("json-logs", "local", JWT, MFA, 1, false, "only", NO_REFS);
+        new StartupGuard("dev", "local", "", "", 1, false, "on-start", false, "", NO_REFS);
+        new StartupGuard("json-logs", "local", JWT, MFA, 1, false, "only", false, "", NO_REFS);
     }
 
     @Test void startupGuardRefusesLocalAuthWithSeveralReplicas() {
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new StartupGuard("", "local", JWT, MFA, 2, false, "skip", NO_REFS));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new StartupGuard("", "local", JWT, MFA, 2, false, "skip", false, "", NO_REFS));
         assertTrue(e.getMessage().contains("single replica"));
-        new StartupGuard("", "oidc", JWT, MFA, 2, false, "skip", NO_REFS);
+        new StartupGuard("", "oidc", JWT, MFA, 2, false, "skip", false, "", NO_REFS);
     }
 
     @Test void secretReferencesAreResolvedAndAnUnresolvableOneFailsClosed() {
         Map<String, String> store = Map.of("env:JWT_X", JWT, "aws-sm:av/mfa", MFA);
         SecretRefs refs = ref -> Optional.ofNullable(store.get(ref));
-        new StartupGuard("", "oidc", "env:JWT_X", "aws-sm:av/mfa", 1, false, "skip", refs);
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new StartupGuard("dev", "oidc", "env:MISSING", MFA, 1, false, "skip", refs));
+        new StartupGuard("", "oidc", "env:JWT_X", "aws-sm:av/mfa", 1, false, "skip", false, "", refs);
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new StartupGuard("dev", "oidc", "env:MISSING", MFA, 1, false, "skip", false, "", refs));
         assertTrue(e.getMessage().contains("cannot be resolved"), "even in dev an explicit reference that does not resolve is refused: " + e.getMessage());
         assertFalse(e.getMessage().contains("MISSING"), "the reference name after the scheme is not echoed");
         assertEquals("plain-value", SecretRefs.resolveConfigured(refs, "X", "plain-value"), "literals injected by the environment are used as they are");

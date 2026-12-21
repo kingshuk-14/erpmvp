@@ -55,7 +55,35 @@ public class ProcurementFactsService implements ProcurementFacts {
     }
 
     @Override
+    public List<CostLine> costLines(LocalDate from, LocalDate to) {
+        List<CostLine> out = new ArrayList<>();
+        for (Doc po : store().list(RecordStore.Query.of(MmDocTypes.PO).limit(100000))) {
+            if ("DRAFT".equals(po.status()) || "CANCELLED".equals(po.status())) continue;
+            LocalDate date = po.docDate();
+            if (date != null && ((from != null && date.isBefore(from)) || (to != null && date.isAfter(to)))) continue;
+            for (Map<String, Object> l : Data.lines(po.data()))
+                out.add(new CostLine(po.number(), Data.lng(l, "lineNo"), po.companyCode(), Data.str(po.data(), "vendor"), Data.str(l, "material"), Data.str(l, "serviceType"), Data.str(l, "uom"), Data.lng(l, "qtyMilli"), Data.lng(l, "receivedMilli"),
+                        Data.lng(l, "unitPrice"), Data.lng(l, "netAmount"), po.currency(), date, Data.str(l, "contract"), po.status(), Data.str(l, "costObjectType"), Data.str(l, "costObject"), Data.str(l, "wbs"), Data.str(l, "internalOrder")));
+        }
+        return out;
+    }
+
+    @Override
     public Optional<String> vendorOfReceipt(String goodsReceipt) {
         return store().find(MmDocTypes.GR, goodsReceipt).flatMap(gr -> store().find(MmDocTypes.PO, Data.str(gr.data(), "po"))).map(po -> Data.str(po.data(), "vendor"));
+    }
+
+    @Override
+    public List<NonPoInvoice> nonPoInvoices(LocalDate from, LocalDate to) {
+        List<NonPoInvoice> out = new ArrayList<>();
+        for (Doc d : stores.of("fi").list(RecordStore.Query.of(com.alphaxine.alphavyne.fi.api.FiA2Pay.NONPO_INVOICE).status("POSTED").limit(100000))) {
+            LocalDate date = d.docDate();
+            if (date == null || (from != null && date.isBefore(from)) || (to != null && date.isAfter(to))) continue;
+            long net = 0;
+            String cat = null;
+            for (Map<String, Object> l : Data.lines(d.data())) { net += Data.lng(l, "net"); if (cat == null) cat = Data.str(l, "category"); }
+            out.add(new NonPoInvoice(d.number(), d.companyCode(), Data.str(d.data(), "vendor"), date, net, d.currency(), cat));
+        }
+        return out;
     }
 }

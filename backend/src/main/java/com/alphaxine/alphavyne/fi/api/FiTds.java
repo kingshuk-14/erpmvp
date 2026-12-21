@@ -14,6 +14,9 @@ public final class FiTds {
     public static final String TDSENTRY = "TDSENTRY", TDSWRITEOFF = "TDSWRITEOFF", TDSEXC = "TDSEXC", TDS26AS = "TDS26AS";
     /** Document (payable side, WP-03): a deposit of withheld tax with the government, mapped back to the entries it discharges. */
     public static final String TDSCHALLAN = "TDSCHALLAN";
+    /** Document (payable side, A-725): the link of a vendor credit note (a negative accounts-payable item) to the invoice it cancels, so that the credit reduces THAT invoice's TDS base before withholding. */
+    public static final String TDSCREDITLINK = "TDSCREDITLINK";
+    public static final String S_ACTIVE = "ACTIVE", S_CANCELLED = "CANCELLED";
 
     /** Direction of a deduction: we are the deductee (customer deducted from what it paid us) or the deductor (we withhold from a vendor payment). */
     public static final String RECEIVABLE = "RECEIVABLE", PAYABLE = "PAYABLE";
@@ -36,7 +39,7 @@ public final class FiTds {
     public static final String P_READ = "fi.tds.read", P_MANAGE = "fi.tds.manage", P_WRITEOFF = "fi.tds.writeoff";
     /** Reverses the TDS part of a cash application of a customer receipt. */
     public static final String P_UNAPPLY = "fi.custreceipt.unapply";
-    public static final String P_CODE_IMPORT = "fi.tdscode.import";
+    public static final String P_CODE_IMPORT = "fi.tdscode.import", P_PARTY_IMPORT = "fi.tdsparty.import";
     /** WP-03: deposit or cancel a challan; reverse a posted payment run (which gives back its withholding). Separate permissions, not implied by fi.tds.manage. */
     public static final String P_CHALLAN = "fi.tds.challan", P_PAYRUN_REVERSE = "fi.payrun.reverse";
 

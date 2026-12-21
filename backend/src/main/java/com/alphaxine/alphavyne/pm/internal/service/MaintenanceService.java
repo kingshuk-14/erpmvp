@@ -56,6 +56,14 @@ public class MaintenanceService {
 
     public PmPlanning planning() { return planning; }
 
+    /** Wave W4 (PM-R17): the shared holiday calendar for the planning rules; optional. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setHolidays(com.alphaxine.alphavyne.platform.calendar.api.HolidayCalendar h) { planning.setHolidays(h); }
+
+    StockApi stockApi() { return stock; }
+
+    CostingApi costingApi() { return costing; }
+
     private static final int METER_HISTORY_MAX = 400;
 
     /** Adds a dated reading to the equipment's meter history (kept for the usage rate); one entry per day, the highest reading of the day. */

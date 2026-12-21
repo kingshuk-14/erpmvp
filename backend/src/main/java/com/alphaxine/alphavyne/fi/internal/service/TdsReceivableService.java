@@ -366,6 +366,7 @@ public class TdsReceivableService {
         for (Doc c : codes) {
             if (!"ACTIVE".equals(c.status())) continue;
             if (Data.str(c.data(), "signOffName") == null || Data.str(c.data(), "signOffDate") == null) out.add(new Finding("ERROR", c.number(), "Not signed off: the engine refuses this code until the sign-off name and date are entered by the person who signed the table (Q-CA-09)."));
+            if (Boolean.TRUE.equals(c.data().get("doNotUse"))) { for (Doc p : tds.refs(FiTds.TDSPARTY)) if ("ACTIVE".equals(p.status()) && c.number().equals(Data.str(p.data(), "tdsCode"))) out.add(new Finding("ERROR", p.number(), "Assigned to TDS code " + c.number() + ", which is marked do-not-use (A-723): end the assignment.")); }
             String key = TdsService.determinationValue(c, FiTds.RECEIVABLE);
             if (!TdsService.DETERMINATION_VALUE.matcher(key).matches()) out.add(new Finding("ERROR", c.number(), "The receivable account key '" + key + "' must be 1-20 characters of letters, digits, _ . -."));
         }

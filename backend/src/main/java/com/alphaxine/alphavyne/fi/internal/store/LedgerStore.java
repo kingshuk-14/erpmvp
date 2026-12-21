@@ -51,6 +51,12 @@ public interface LedgerStore {
 
     void insertAccount(Account account);
 
+    /** Changes the name, the reporting lines (null = unchanged), the active flag (false = blocked for posting) and the deletion flag of an account. Nothing else of an account ever changes. */
+    void updateAccount(String code, String name, String indAsLine, String gaapLine, boolean active, boolean deletionFlag);
+
+    /** Codes of the accounts flagged for deletion (an account is never physically deleted: it stays in the books). */
+    Set<String> deletionFlagged();
+
     /** Codes of the accounts assigned to (postable in) the company code. */
     Set<String> assignedAccounts(String company);
 
@@ -95,8 +101,41 @@ public interface LedgerStore {
      */
     Map<String, Balance> balances(String company, Ledger ledger, LocalDate from, LocalDate to, Basis basis, boolean includeClosing);
 
+    /**
+     * Debit and credit totals in the TRANSACTION currency {@code currency} per account, for the lines posted in that currency (WP-06, approval A-408: the balance of a
+     * foreign-currency bank account next to its company-currency balance). Empty by default for stores that do not keep transaction amounts.
+     */
+    default Map<String, Balance> txnBalances(String company, Ledger ledger, String currency, LocalDate to) { return Map.of(); }
+
     default Map<String, Balance> balances(String company, Ledger ledger, LocalDate from, LocalDate to) {
         return balances(company, ledger, from, to, Basis.LOCAL, true);
+    }
+
+    /** Debit and credit totals (local currency) of one account for one combination of ledger dimensions; {@code dims} null = lines without any dimension. */
+    record DimBalance(String account, com.alphaxine.alphavyne.fi.api.LineDimensions dims, long debit, long credit) {}
+
+    /**
+     * Totals per account AND per combination of ledger dimensions (A-1300), for the entries visible in the ledger within the range. The default reads the entries; the JDBC store aggregates in SQL.
+     * Lines posted without dimensions are returned with {@code dims == null}, so the sum over all rows equals {@link #balances}.
+     */
+    default List<DimBalance> dimensionBalances(String company, Ledger ledger, LocalDate from, LocalDate to, boolean includeClosing) {
+        Map<String, long[]> sums = new java.util.LinkedHashMap<>();
+        Map<String, DimBalance> keys = new java.util.LinkedHashMap<>();
+        for (JournalEntry e : entries(company)) {
+            if (e.scope() != EntryScope.ALL && !e.scope().name().equals(ledger.name())) continue;
+            if (!includeClosing && e.type() == com.alphaxine.alphavyne.fi.internal.domain.EntryType.CLOSING) continue;
+            if (from != null && e.date().isBefore(from)) continue;
+            if (to != null && e.date().isAfter(to)) continue;
+            for (var l : e.lines()) {
+                String k = l.account() + "|" + l.dims();
+                keys.putIfAbsent(k, new DimBalance(l.account(), l.dims(), 0, 0));
+                long[] v = sums.computeIfAbsent(k, x -> new long[2]);
+                v[0] += l.debit(); v[1] += l.credit();
+            }
+        }
+        List<DimBalance> out = new java.util.ArrayList<>();
+        sums.forEach((k, v) -> out.add(new DimBalance(keys.get(k).account(), keys.get(k).dims(), v[0], v[1])));
+        return out;
     }
 
     /** Totals of entries whose scope is EXACTLY {@code scope} (not ALL when scope is IND_AS), closing entries excluded. Local currency. */

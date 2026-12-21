@@ -5,6 +5,9 @@ import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -157,7 +160,7 @@ await step('employee: the expiry task is in the inbox', async () => {
   const inbox = page.getByRole('table', { name: 'Inbox' });
   await inbox.waitFor();
   expect((await text(inbox)).includes('Certification expires') && (await text(inbox)).includes('E2ECERT'), await text(inbox));
-  LR = must(await api('/api/hcm/docs/LEAVEREQUEST', 'POST', { header: { employee: WORKER, leaveType: 'ANNUAL', fromDate: '2026-12-21', toDate: '2026-12-23' }, lines: [] }), 'leave').number;
+  LR = must(await api('/api/hcm/docs/LEAVEREQUEST', 'POST', { header: { employee: WORKER, leaveType: 'ANNUAL', fromDate: M(7), toDate: M(9) }, lines: [] }), 'leave').number;
   must(await api(`/api/hcm/docs/LEAVEREQUEST/${LR}/actions/submit`, 'POST', { params: {} }), 'submit');
 });
 
@@ -182,13 +185,13 @@ await step('manager on a phone-sized screen: my space does not scroll sideways a
 
 await step('manager: the team leave calendar shows the approved days of the team member and the people away', async () => {
   await go('/hcm/leavecalendar');
-  await page.getByLabel('Calendar from').fill('2026-12-14');
+  await page.getByLabel('Calendar from').fill(M(0));
   const t = page.getByRole('table', { name: 'Leave calendar' });
   await t.waitFor();
   expect((await text(t)).includes('Eli Employee'), await text(t));
-  const cell = t.locator('td[data-day="2026-12-22"]').first();
-  expect((await cell.innerText()).trim() === 'A', 'approved leave is marked A on 22 December');
-  expect((await t.locator('td[data-day="2026-12-26"]').first().innerText()).trim() === '', 'no mark on a day without leave');
+  const cell = t.locator(`td[data-day="${M(8)}"]`).first();
+  expect((await cell.innerText()).trim() === 'A', 'approved leave is marked A on the second day of the leave');
+  expect((await t.locator(`td[data-day="${M(12)}"]`).first().innerText()).trim() === '', 'no mark on a day without leave');
   expect((await text(t.locator('tr').last())).includes('1'), 'one person away is counted');
 });
 

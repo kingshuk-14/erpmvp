@@ -34,9 +34,14 @@ public class QmController {
     private final com.alphaxine.alphavyne.qm.internal.service.WarrantyService warranty;
     private final com.alphaxine.alphavyne.qm.internal.service.VisionService vision;
     private final com.alphaxine.alphavyne.qm.internal.service.CapaService capa;
+    private final com.alphaxine.alphavyne.qm.internal.service.QmExtFlows ext;
+    private final com.alphaxine.alphavyne.qm.internal.service.QualityDashboardService dashboard;
+    private final com.alphaxine.alphavyne.qm.internal.service.WarrantyAnalysisService warrantyAnalysis;
 
     public QmController(DocEngine engine, QualityService quality, QmFlows flows, CertificateService certificates, SpcService spc, SupplierQualityService suppliers, AuditExportService auditExport, CalibrationService calibration,
-            com.alphaxine.alphavyne.qm.internal.service.WarrantyService warranty, com.alphaxine.alphavyne.qm.internal.service.VisionService vision, com.alphaxine.alphavyne.qm.internal.service.CapaService capa) {
+            com.alphaxine.alphavyne.qm.internal.service.WarrantyService warranty, com.alphaxine.alphavyne.qm.internal.service.VisionService vision, com.alphaxine.alphavyne.qm.internal.service.CapaService capa,
+            com.alphaxine.alphavyne.qm.internal.service.QmExtFlows ext, com.alphaxine.alphavyne.qm.internal.service.QualityDashboardService dashboard, com.alphaxine.alphavyne.qm.internal.service.WarrantyAnalysisService warrantyAnalysis) {
+        this.ext = ext; this.dashboard = dashboard; this.warrantyAnalysis = warrantyAnalysis;
         this.capa = capa;
         this.warranty = warranty; this.vision = vision; this.calibration = calibration; this.engine = engine; this.quality = quality; this.flows = flows; this.certificates = certificates; this.spc = spc; this.suppliers = suppliers; this.auditExport = auditExport;
     }
@@ -152,4 +157,38 @@ public class QmController {
         engine.get("qm", com.alphaxine.alphavyne.qm.api.QmDocTypes.NCR, number, CurrentUser.require());
         return capa.notifySupplier(number, body == null ? null : body.message(), CurrentUser.require().username());
     }
+
+    public record ResultsBody(List<com.alphaxine.alphavyne.qm.internal.service.QmExtFlows.Result> results) {}
+
+    /** The inspector's sheet: all results of a lot in one transaction (each one is an ordinary record action, so every rule of the lot still applies). */
+    @PostMapping("/flows/lot/{lot}/results")
+    @RequirePermission(com.alphaxine.alphavyne.qm.api.QmDocTypes.P_LOT_RECORD)
+    public Doc recordResults(@PathVariable("lot") String lot, @RequestBody ResultsBody body) { return ext.recordResults(lot, body == null ? null : body.results(), CurrentUser.require()); }
+
+    /** A draft supplier claim from a non-conformance report (type, reason, optional quantity and amount in the body). Moves no stock and posts nothing. */
+    @PostMapping("/flows/claim-from-ncr/{ncr}")
+    @RequirePermission(com.alphaxine.alphavyne.qm.api.QmDocTypes.P_FLOW)
+    @ResponseStatus(HttpStatus.CREATED)
+    public Doc claimFromNcr(@PathVariable("ncr") String ncr, @RequestBody Map<String, Object> body) { return ext.claimFromNcr(ncr, body == null ? Map.of() : body, CurrentUser.require()); }
+
+    @GetMapping("/dashboard")
+    @RequirePermission(com.alphaxine.alphavyne.qm.api.QmDocTypes.P_DASHBOARD_READ)
+    public Map<String, Object> dashboard(@RequestParam(name = "from", required = false) String from, @RequestParam(name = "to", required = false) String to) {
+        return dashboard.dashboard(from == null || from.isBlank() ? null : LocalDate.parse(from), to == null || to.isBlank() ? null : LocalDate.parse(to));
+    }
+
+    @GetMapping("/worklist")
+    @RequirePermission(com.alphaxine.alphavyne.qm.api.QmDocTypes.P_WORKLIST_READ)
+    public Map<String, Object> worklist() { return dashboard.worklist(); }
+
+    /** The certificate as a PDF (base64 in JSON, like the other print endpoints). */
+    @GetMapping("/certificates/{number}/pdf")
+    @RequirePermission("qm.cert.read")
+    public Map<String, Object> certificatePdf(@PathVariable("number") String number) {
+        return com.alphaxine.alphavyne.platform.common.records.Data.mapOf("certificate", number, "filename", "certificate-" + number + ".pdf", "contentType", "application/pdf", "base64", java.util.Base64.getEncoder().encodeToString(certificates.pdf(number)));
+    }
+
+    @GetMapping("/warranty/analysis")
+    @RequirePermission(com.alphaxine.alphavyne.qm.api.QmDocTypes.P_WARRANTY_ANALYSE)
+    public Map<String, Object> warrantyAnalysis(@RequestParam(name = "material", required = false) String material, @RequestParam(name = "from", required = false) String from, @RequestParam(name = "to", required = false) String to) { return warrantyAnalysis.analysis(material, from, to); }
 }

@@ -48,6 +48,13 @@ public class InMemoryLedgerStore implements LedgerStore {
 
     @Override public List<Account> accounts() { return new ArrayList<>(accounts.values()); }
     @Override public void insertAccount(Account a) { accounts.put(a.code(), a); }
+    private final Set<String> flagged = new LinkedHashSet<>();
+    @Override public void updateAccount(String code, String name, String indAsLine, String gaapLine, boolean active, boolean deletionFlag) {
+        Account a = accounts.get(code);
+        accounts.put(code, new Account(code, name, a.type(), a.group(), a.parent(), active, indAsLine == null ? a.indAsLine() : indAsLine, gaapLine == null ? a.gaapLine() : gaapLine, a.reconType()));
+        if (deletionFlag) flagged.add(code); else flagged.remove(code);
+    }
+    @Override public Set<String> deletionFlagged() { return new LinkedHashSet<>(flagged); }
     @Override public Set<String> assignedAccounts(String company) { return new LinkedHashSet<>(assigned.getOrDefault(company, Set.of())); }
     @Override public void assignAccount(String company, String account) { assigned.computeIfAbsent(company, k -> new LinkedHashSet<>()).add(account); }
 
@@ -85,6 +92,21 @@ public class InMemoryLedgerStore implements LedgerStore {
                 long[] b = acc.computeIfAbsent(l.account(), k -> new long[2]);
                 b[0] += basis == Basis.GROUP ? l.groupDebit() : l.debit();
                 b[1] += basis == Basis.GROUP ? l.groupCredit() : l.credit();
+            }
+        }
+        Map<String, Balance> out = new LinkedHashMap<>();
+        acc.forEach((k, v) -> out.put(k, new Balance(v[0], v[1])));
+        return out;
+    }
+
+    @Override public Map<String, Balance> txnBalances(String company, Ledger ledger, String currency, LocalDate to) {
+        Map<String, long[]> acc = new LinkedHashMap<>();
+        for (JournalEntry e : entries.getOrDefault(company, List.of())) {
+            if (!e.scope().includes(ledger) || !inRange(e.date(), null, to)) continue;
+            for (JournalLine l : e.lines()) {
+                if (!currency.equals(l.currency())) continue;
+                long[] b = acc.computeIfAbsent(l.account(), k -> new long[2]);
+                b[0] += l.txnDebit(); b[1] += l.txnCredit();
             }
         }
         Map<String, Balance> out = new LinkedHashMap<>();

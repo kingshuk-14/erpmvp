@@ -140,6 +140,34 @@ public class StockService implements StockApi {
         }
     }
 
+    /**
+     * Sets the price of the material in the plant (MM-066): a standard price takes the new standard, a moving-average material takes the value quantity x new price. Returns the change of inventory value in minor units
+     * (negative = write-down); the caller posts it. FIFO materials are refused (their layers keep their own values). No quantity moves.
+     */
+    public long revalue(String material, String plant, long newUnitPrice, String source, String actor) {
+        if (newUnitPrice < 0) throw new PlatformException.Invalid("The new price must not be negative.");
+        Valuation v = valuationForUpdate(material, plant);
+        if ("FIFO".equals(v.control())) throw new PlatformException.Invalid("Material " + material + " in plant " + plant + " is valued by FIFO layers; revalue it by a landed-cost or price-change document on the layers instead.");
+        long newValue = Qty.value(v.qtyMilli(), newUnitPrice), delta = newValue - v.value();
+        Map<String, Object> m = new LinkedHashMap<>(v.doc().data());
+        if ("STANDARD".equals(v.control())) m.put("standardPrice", newUnitPrice);
+        m.put("value", newValue);
+        Doc d = v.doc();
+        if (!store().update(new Doc(d.id(), d.kind(), d.number(), d.companyCode(), d.status(), d.partnerId(), d.docDate(), d.currency(), d.amount(), m, d.createdBy(), d.createdAt(), actor, now(), d.version())))
+            throw new PlatformException.Conflict("The valuation of " + material + " was changed concurrently; retry.");
+        matdoc("REVAL", source, material, plant, "-", 0, delta, actor, "price " + newUnitPrice);
+        return delta;
+    }
+
+    /** Adds a value (landed cost) to the stock on hand of a moving-average material without moving quantity. Standard-price and FIFO materials are refused: the caller then books the amount to the variance. Returns true if added. */
+    public boolean addValue(String material, String plant, long delta, String source, String actor) {
+        Valuation v = valuationForUpdate(material, plant);
+        if (!"MOVING_AVERAGE".equals(v.control()) || v.qtyMilli() <= 0 || v.value() + delta < 0) return false;
+        saveValuation(v, v.qtyMilli(), v.value() + delta, actor);
+        matdoc("REVAL", source, material, plant, "-", 0, delta, actor, "landed cost");
+        return true;
+    }
+
     // ---- stock rows -----------------------------------------------------------------------------------------------------------------------------
 
     private Doc stockRow(String material, String plant, String sloc) {

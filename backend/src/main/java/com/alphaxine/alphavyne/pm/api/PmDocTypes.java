@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 public class PmDocTypes implements DocTypeProvider {
     public static final String MODULE = "pm";
     public static final String EQUIPMENT = "EQUIPMENT", PLAN = "MAINTPLAN", NOTIFICATION = "NOTIFICATION", ORDER = "MAINTORDER", STATINSPECTION = "STATINSPECTION", INSPECTION_REQUIREMENT = "INSPECTION_REQUIREMENT", SENSORPROFILE = "SENSORPROFILE", SENSORREADING = "SENSORREADING", FUNCLOC = "FUNCLOC", STRATEGY = "MAINTSTRATEGY", SENSORAGG = "SENSORAGG", EQUIP_TEMPLATE = "EQUIP_TEMPLATE";
-    public static final String[] PLAN_KINDS = {"CALENDAR", "METER"}, PRIORITIES = {"LOW", "NORMAL", "HIGH", "URGENT"}, NOTIFICATION_TYPES = {"BREAKDOWN", "REQUEST"};
+    public static final String[] PLAN_KINDS = {"CALENDAR", "METER"}, PRIORITIES = {"LOW", "NORMAL", "HIGH", "URGENT"}, NOTIFICATION_TYPES = {"BREAKDOWN", "REQUEST", "ACTIVITY"};
     public static final String P_EQ_METER = "pm.equipment.meter", P_ORD_RELEASE = "pm.maintorder.release", P_ORD_ISSUE = "pm.maintorder.issue", P_ORD_CONFIRM = "pm.maintorder.confirm", P_ORD_COMPLETE = "pm.maintorder.complete",
             P_ORD_SETTLE = "pm.maintorder.settle", P_ORD_CANCEL = "pm.maintorder.cancel", P_NOT_WORK = "pm.notification.work", P_FLOW = "pm.flow.create", P_CAL_READ = "pm.calibration.read", P_COMPLIANCE_READ = "pm.compliance.read", P_RELIABILITY_READ = "pm.reliability.read", P_ORD_FIELD = "pm.maintorder.confirm", P_SENSOR_INGEST = "pm.sensor.ingest", P_PREDICTIVE_READ = "pm.predictive.read", P_SPARES_READ = "pm.spares.read", P_FROM_TEMPLATE = "pm.equipment.from_template", P_SCHEDULE_READ = "pm.schedule.read", P_SENSOR_ROLLUP = "pm.sensor.rollup", P_STRATEGY_ACTIVATE = "pm.maintstrategy.activate", P_SPARES_REORDER = "pm.spares.reorder";
 
@@ -41,8 +41,8 @@ public class PmDocTypes implements DocTypeProvider {
                 .field(new Field("storageLocation", "Storage location of the spares", Type.TEXT, false)).field(Field.enumOf("priority", "Priority", false, PRIORITIES))
                 .line(new Field("material", "Spare part", Type.MATERIAL, true)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, false))
                 .transition(new Transition("deactivate", "Switch off", List.of("ACTIVE"), "INACTIVE", P_EQ_METER)).transition(new Transition("activate", "Switch on", List.of("INACTIVE"), "ACTIVE", P_EQ_METER)).build();
-        DocType not = DocType.of(MODULE, NOTIFICATION, "Maintenance notification").prefix("MN").statuses("OPEN", "ORDERED", "CLOSED", "CANCELLED").initial("OPEN").editable("OPEN").company(null).date(null).currency(null)
-                .field(Field.doc("equipment", "Equipment", true, EQUIPMENT)).field(Field.enumOf("type", "Type", true, NOTIFICATION_TYPES)).field(new Field("description", "What is wrong", Type.TEXTAREA, true))
+        DocType not = DocType.of(MODULE, NOTIFICATION, "Maintenance notification").prefix("MN").statuses("OPEN", "POSTPONED", "ORDERED", "CLOSED", "CANCELLED").initial("OPEN").editable("OPEN").company(null).date(null).currency(null)
+                .field(Field.doc("equipment", "Equipment", true, EQUIPMENT)).field(Field.enumOf("type", "Type (ACTIVITY = work done without a prior notification; needs pm.w4.notification_ext_enabled)", true, NOTIFICATION_TYPES)).field(new Field("description", "What is wrong", Type.TEXTAREA, true))
                 .field(Field.enumOf("priority", "Priority", true, PRIORITIES)).field(new Field("reportedBy", "Reported by", Type.TEXT, false))
                 .field(new Field("source", "Raised by (PREDICTIVE for sensor alerts)", Type.TEXT, false)).field(new Field("alertKey", "Alert key (equipment, measure, level)", Type.TEXT, false)).field(new Field("evidence", "Evidence from the sensor rules and model", Type.TEXTAREA, false))
                 .transition(new Transition("order", "Link the maintenance order", List.of("OPEN"), "ORDERED", P_NOT_WORK, false, List.of(Field.doc("order", "Maintenance order", true, ORDER))))
@@ -86,11 +86,19 @@ public class PmDocTypes implements DocTypeProvider {
         DocType agg = DocType.of(MODULE, SENSORAGG, "Sensor daily aggregate").prefix("SA").statuses("RECORDED").initial("RECORDED").editable().company(null).plant(null).date("day").currency(null).optionalLines()
                 .field(Field.doc("equipment", "Equipment", true, EQUIPMENT)).field(new Field("measure", "Measure", Type.TEXT, true)).field(new Field("day", "Day", Type.DATE, true)).field(new Field("count", "Readings", Type.NUMBER, true))
                 .field(new Field("min", "Lowest", Type.QTY, true)).field(new Field("max", "Highest", Type.QTY, true)).field(new Field("avg", "Average", Type.QTY, true)).build();
-        return List.of(eq, plan, not, ord, insp, prof, rd, fl, st, agg);
+        java.util.List<DocType> all = new java.util.ArrayList<>(List.of(PmW4.equipment(eq), PmW4.plan(plan), PmW4.notification(not), PmW4.order(ord), insp, prof, rd, fl, st, agg));
+        all.addAll(PmW4.docTypes());
+        return all;
     }
 
     @Override
     public List<RefKind> refKinds() {
+        java.util.List<RefKind> all = new java.util.ArrayList<>(PmW4.refKinds());
+        all.addAll(baseRefKinds());
+        return all;
+    }
+
+    private List<RefKind> baseRefKinds() {
         return List.of(new RefKind(MODULE, EQUIP_TEMPLATE, "Equipment templates for facilities, fleets and plant: the attributes and first maintenance plan of a new piece of equipment",
                 List.of(new Field("name", "Name", Type.TEXT, true), Field.enumOf("templateType", "Template for", true, "FACILITY", "FLEET", "PLANT", "OTHER"), new Field("category", "Category given to the equipment", Type.TEXT, true), new Field("meterUnit", "Meter unit (hours, km, cycles)", Type.TEXT, false),
                         new Field("jurisdiction", "Jurisdiction code for statutory inspections", Type.TEXT, false), new Field("calibrationRequired", "Needs calibration", Type.BOOL, false), new Field("calibrationIntervalDays", "Calibration interval in days", Type.NUMBER, false),

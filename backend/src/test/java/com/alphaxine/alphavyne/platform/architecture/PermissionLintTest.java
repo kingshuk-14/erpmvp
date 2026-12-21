@@ -30,8 +30,18 @@ class PermissionLintTest {
     /** Only login and mode discovery may be called without a token. */
     static final Set<String> PUBLIC = Set.of("AuthController.mode", "AuthController.login", "AuthController.mfaEnrol", "AuthController.mfaConfirm", "AuthController.mfaVerify",
             "CareerSiteController.page", "CareerSiteController.apply");   // career site (HCM-009): published sites only, whitelisted fields, validated and rate limited in CareerPublicService   // mfa*: authorised by the short-lived challenge token in the body
+    /** Gap wave 2 (platform, HCM): the service-account token endpoint (the client secret is the authorisation; throttled and audited in ServiceAccountService), the offer acceptance page (a one-time token). */
+    static final Set<String> GAPW2_PUBLIC = Set.of("ServiceTokenController.serviceToken", "OfferLinkController.view", "OfferLinkController.decide");
+    /** Gap wave 3 (HCM): the pre-boarding page (a time-limited token, only the listed tasks) and the nurturing opt-out (a time-limited token; sets one flag). */
+    static final Set<String> GAPW3_PUBLIC = Set.of("HcmW3PublicController.view", "HcmW3PublicController.complete", "HcmW3PublicController.optOut");
+    /** Gap wave 3: importers checked by MigrationService (ImportHandler.permission()). */
+    static final Set<String> W3_ENFORCED_IN_SERVICE = Set.of("hcm.candidate.import", "hcm.empskill.import");
     /** Any signed-in user, no specific permission. */
-    static final Set<String> AUTHENTICATED_ONLY = Set.of("AuthController.me", "AuthController.mfaStatus", "AuthController.recoveryCodes", "AuthController.changePassword", "LauncherController.modules", "LauncherController.parkedModules", "RecordsController.meta", "RecordsController.lookup");
+    static final Set<String> AUTHENTICATED_ONLY = Set.of("AuthController.me", "AuthController.mfaStatus", "AuthController.recoveryCodes", "AuthController.changePassword", "LauncherController.modules", "LauncherController.parkedModules", "RecordsController.meta", "RecordsController.lookup", "RecordsController.export", "RecordsController.exportStatus", "CoDashboardController.layouts");   // A1: export checks the kind's read permission in DocEngine.list and the records.export.enabled flag; exportStatus returns a boolean. WP-14: widget ids of the role dashboards, no business data (reviewed)
+    /** Wave 1 (platform): self-service endpoints that touch only the caller's own settings (no business data); publishing is checked in the service. */
+    static final Set<String> W1_ENFORCED_IN_SERVICE = Set.of("iam.setting.publish");   // checked in SettingsService.save/delete
+    static final Set<String> GAPW2_AUTHENTICATED_ONLY = Set.of("TranslationController.languages", "TranslationController.bundle");
+    static final Set<String> W1_AUTHENTICATED_ONLY = Set.of("AuthController.logout", "RecordsController.query", "SettingsController.preferences", "SettingsController.list", "SettingsController.save", "SettingsController.delete");
     /** Catalogue entries that gate the UI rather than a REST endpoint. */
     static final Set<String> UI_ONLY = uiOnly();
 
@@ -71,6 +81,19 @@ class PermissionLintTest {
         return codes;
     }
 
+    /** Permission codes written as plain strings in PermissionSync (self-service, manager and dashboard sets) must exist in the catalogue: a misspelt code is dropped silently when a default role is created. */
+    @Test void permissionSyncCodeSetsOnlyNameCataloguedPermissions() throws Exception {
+        Set<String> cat = catalogue();
+        Class<?> sync = Class.forName("com.alphaxine.alphavyne.platform.iam.internal.PermissionSync");
+        List<String> bad = new ArrayList<>();
+        for (String field : new String[] {"ESS", "MANAGER_EXTRA", "PMO_READS", "DELIVERY_HEAD_READS", "FINANCE_VIEW_READS", "DPO_READS", "W1_HELD_BACK", "W1_APPROVER", "W1_CONFIG", "W1P_HELD_BACK", "W1P_CONFIG", "W1P_APPROVER", "W2_HELD_BACK", "W2_APPROVER", "W2P_HELD_BACK", "W3_HELD_BACK", "W3_APPROVER", "W3_CONFIG", "W4_HELD_BACK"}) {
+            java.lang.reflect.Field f = sync.getDeclaredField(field);
+            f.setAccessible(true);
+            for (Object code : (Set<?>) f.get(null)) if (!cat.contains((String) code)) bad.add(field + ": " + code);
+        }
+        assertTrue(bad.isEmpty(), "PermissionSync names codes that are not in the catalogue: " + bad);
+    }
+
     @Test void thereAreEndpointsToCheck() throws Exception {
         assertTrue(endpoints().size() >= 50, "expected the platform + finance endpoints, found " + endpoints().size());
     }
@@ -101,8 +124,14 @@ class PermissionLintTest {
             if (e.method().isAnnotationPresent(PublicEndpoint.class)) pub.add(e.id());
             if (e.method().isAnnotationPresent(RequireAuthenticated.class)) auth.add(e.id());
         }
-        assertEquals(new TreeSet<>(PUBLIC), pub);
-        assertEquals(new TreeSet<>(AUTHENTICATED_ONLY), auth);
+        java.util.TreeSet<String> expectedPub = new TreeSet<>(PUBLIC);
+        expectedPub.addAll(GAPW2_PUBLIC);
+        expectedPub.addAll(GAPW3_PUBLIC);
+        assertEquals(expectedPub, pub);
+        java.util.TreeSet<String> expectedAuth = new TreeSet<>(AUTHENTICATED_ONLY);
+        expectedAuth.addAll(W1_AUTHENTICATED_ONLY);
+        expectedAuth.addAll(GAPW2_AUTHENTICATED_ONLY);
+        assertEquals(expectedAuth, auth);
     }
 
     @Test void everyCataloguePermissionIsEnforcedSomewhere() throws Exception {
@@ -116,16 +145,39 @@ class PermissionLintTest {
         unused.removeAll(used);
         unused.removeAll(UI_ONLY);
         unused.removeAll(ENFORCED_IN_SERVICE_CODE);
+        unused.removeAll(ENFORCED_IN_SERVICE_CODE_GAPW1_FINCO);
+        unused.removeAll(W1_ENFORCED_IN_SERVICE);
+        unused.removeAll(W3_ENFORCED_IN_SERVICE);
+        unused.removeAll(W4_ENFORCED_IN_SERVICE);
         unused.removeAll(CONFIGURED_APPROVAL_STEPS);
         unused.removeAll(engineEnforced());
         assertEquals(Set.of(), unused);
     }
 
     /** Row-level permissions that decide what a service returns to an authorised caller (HCM scope and restricted analytics); tested in HcmTalentScenarioTest and the HTTP HCM scenario. */
-    static final Set<String> ENFORCED_IN_SERVICE_CODE = Set.of("hcm.scope.all", "hcm.diversity.read", "fi.closerun.override",
+    static final Set<String> ENFORCED_IN_SERVICE_CODE = Set.of("hcm.scope.all", "hcm.empbank.reveal", "hcm.diversity.read", "fi.closerun.override",
             // data-migration importers: MigrationService checks ImportHandler.permission() on every stage / validate / commit / rollback (see MigrationFrameworkTest)
             "fi.account.import", "fi.company.import", "fi.open_item.import", "fi.opening_balance.import", "org.unit.import", "migration.demo.manage", "mm.material_plant.import", "mm.stock_opening.import", "hcm.employee.import",
-            "fi.tdscode.import");   // TdsCodeImporter (WP-02): MigrationService checks ImportHandler.permission()
+            "workflow.approval.escalated", "workflow.delegation.admin",   // checked in ApprovalDecisionService / DelegationService against the caller
+            "hcm.leavebalance.import", "hcm.holiday.import", "hcm.employeeupdate.import", "hcm.attendance.import", "hcm.orgunit.import", "hcm.empasset.import",
+            // Wave B1: importers checked by MigrationService; co.access.all is checked in CoReportsB1Service (row-level access by responsibility)
+            "ps.forecast.import", "co.access.all", "crm.access.all", "sd.order.manual_condition",   // LeaveBalanceImporter, HolidayImporter (A1): MigrationService checks ImportHandler.permission()
+            "fi.tdscode.import", "fi.tdsparty.import", "fi.assetopening.import",   // AssetOpeningImporter (A-810)
+            "fi.migration_recon.signoff_difference",   // MigrationReconService.signOff (A-812): the second signer of a run with differences
+              // TdsCodeImporter (WP-02), TdsPartyImporter (WP-15): MigrationService checks ImportHandler.permission()
+            "mm.po.price_override",
+            // Wave B2 (sourcing): importers checked by MigrationService (SrcB2Importers)
+            "src.supprofile.import", "src.supdoc.import", "src.contract.import",
+            // Wave W1 (CRM, Sales, Materials, Sourcing): importers checked by MigrationService; the others are checked in the service on the caller
+            "crm.contact_link.import", "crm.asset.import", "crm.kb.import", "crm.lead.create_customer", "crm.automation.override", "sd.auth.all", "mm.pr.import",
+            // Wave A1 (commercial): importers checked by MigrationService; row-level access and close override checked in ProjectAccess / CloseChecks (PsA1Test)
+            "sd.order.import", "sd.quotation.import", "ps.project.import", "ps.budget.import", "ps.billplan.import", "ps.project.access_all", "ps.project.close_override", "crm.lead.import", "crm.contact.import", "crm.opportunity.import", "mm.pricecond.import", "mm.vendorpurch.import", "mm.po.import", "sd.condition.import", "sd.creditprofile.import", "sd.contract.import");   // A-342: PurchaseRules.beforeSavePo refuses a price off the purchasing price condition without it (Wave8ClosureTest)
+
+    /** Gap wave 1 Finance, Controlling and Project System: importers checked by MigrationService (ImportHandler.permission()) and row-level rules checked in service code. */
+    static final Set<String> ENFORCED_IN_SERVICE_CODE_GAPW1_FINCO = Set.of("co.coactual.import", "co.intorder.import");
+
+    /** Gap wave 4 (PM, PLM, WM): the opening bin stock importer; MigrationService checks ImportHandler.permission() on every stage, validate and commit (WmW4Test). */
+    static final Set<String> W4_ENFORCED_IN_SERVICE = Set.of("wm.binstock.import");
 
     /** Approval-chain steps name these permissions in configuration; the workflow service enforces them when a request is decided. */
     static final Set<String> CONFIGURED_APPROVAL_STEPS = Set.of("workflow.approval.level1", "workflow.approval.level2", "workflow.approval.level3");
@@ -155,7 +207,7 @@ class PermissionLintTest {
                 if (!t.statuses().contains(t.initialStatus())) bad.add(t.key() + ": initial status not in statuses");
                 if (!t.statuses().containsAll(t.editableStatuses())) bad.add(t.key() + ": editable status not in statuses");
                 for (var x : t.transitions()) {
-                    if (!t.statuses().contains(x.to())) bad.add(t.key() + "." + x.action() + ": unknown target " + x.to());
+                    if (x.to() != null && !t.statuses().contains(x.to())) bad.add(t.key() + "." + x.action() + ": unknown target " + x.to());
                     if (!t.statuses().containsAll(x.from())) bad.add(t.key() + "." + x.action() + ": unknown source status");
                     if (!cat.contains(x.permission())) bad.add(t.key() + "." + x.action() + ": undeclared permission " + x.permission());
                 }

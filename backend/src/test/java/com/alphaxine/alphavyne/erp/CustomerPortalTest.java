@@ -23,9 +23,20 @@ class CustomerPortalTest {
     static final String PW = "Cust-Portal-Pw-12345";
     static final Set<String> PORTAL = Set.of(SdExt.PORTAL_ACCESS, SdExt.PORTAL_ORDERS, SdExt.PORTAL_ACCOUNT, SdExt.PORTAL_TICKETS);
 
+    /** Turns the portal on and puts the customer on the allow-list (both are off / empty by default). */
+    @SuppressWarnings("unchecked")
+    static void allow(SalesExtFixture f, String customer) {
+        f.e.p.config().values.put("sd.portal.enabled", true);
+        List<String> now = new java.util.ArrayList<>((List<String>) f.e.p.config().values.getOrDefault("sd.portal.allowed_customers", List.of()));
+        if (!now.contains(customer)) now.add(customer);
+        f.e.p.config().values.put("sd.portal.allowed_customers", now);
+    }
+
     static Principal login(SalesExtFixture f, String customer, String username) {
+        allow(f, customer);
         Doc a = f.e.create("sd", SdExt.CUSTACCT, ErpEnv.m("username", username, "displayName", "Portal " + username, "email", username + "@example.test", "customer", customer), null);
         f.e.engine.transition("sd", SdExt.CUSTACCT, a.number(), "provision", Map.of("initialPassword", PW), f.e.user);
+        f.e.logins.replaced.add(username);   // the customer replaced the one-time password
         return new Principal("u-" + username, username, username, PORTAL, Map.of());
     }
 

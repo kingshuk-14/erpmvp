@@ -1,30 +1,87 @@
 import { useState } from 'react';
-import { Async, Amt, Badge, Card, Empty, PageHeader } from '../../components/ui.jsx';
+import { Link } from 'react-router-dom';
+import { Async, Amt, Badge, Button, Card, DataTable, Dialog, Empty, ErrorState, KpiTile, TileGrid, NotConfigured, PageHeader, StatusChip } from '../../components/ui.jsx';
+import { Feedback, useAction } from '../../admin/common.jsx';
+import { parseAmount } from './money.js';
 import { useQuery } from '../../api.js';
 import { useAuth } from '../../platform/Auth.jsx';
-import { fiAssets, fiAr, fiBank, fiAging, fiClose } from '../../docs/docApi.js';
+import { BASES, docs, fiAssets, fiAr, fiBank, fiAging, fiClose, reference } from '../../docs/docApi.js';
 import { useView } from './hooks.jsx';
 import { showValue } from '../../docs/fields.js';
 import { IcElimPanel } from './FiExtPages.jsx';
+import { FxBox, RealisedFxBox } from '../../docs/FxBox.jsx';
+
+/**
+ * Asset register (FI-004): cost, revaluation, accumulated depreciation and net book value per asset in both books, assets waiting to be capitalised, and the capitalise and
+ * dispose actions. Book 1 is posted to the ledger; book 2 (US GAAP) is tracked in the sub-ledger only and is never posted. No rate and no useful life ships with the product.
+ */
+const fiDocs = docs(BASES.fi);
 
 export function AssetRegister() {
   const { company } = useView();
-  const q = useQuery(() => fiAssets.register(company), [company]);
+  const { can } = useAuth();
+  const [status, setStatus] = useState('');
+  const [disposing, setDisposing] = useState(null);
+  const [dispose, setDispose] = useState({ date: new Date().toISOString().slice(0, 10), proceeds: '0' });
+  const [run, st] = useAction();
+  const q = useQuery(() => fiAssets.register(company, status || undefined), [company, status]);
+  const drafts = useQuery(() => fiDocs.list('ASSET', { company, status: 'DRAFT' }), [company]);
+  const classes = useQuery(() => reference.list('fi', 'ASSET_CLASS'), []);
+  const noRates = classes.data && !classes.data.some((c) => c.status === 'ACTIVE' && c.data && (c.data.defaultLifeMonths || c.data.defaultRateBp));
+  const m = (v) => showValue({ type: 'MONEY' }, v);
+  const r = q.data;
+  const columns = [
+    { key: 'asset', header: 'Asset', mono: true, render: (a) => <Link to={`/finance/docs/asset/${a.asset}`}>{a.asset}</Link> },
+    { key: 'description', header: 'Description' },
+    { key: 'assetClass', header: 'Class' },
+    { key: 'status', header: 'Status', render: (a) => <StatusChip tone={a.status === 'ACTIVE' ? 'success' : 'neutral'}>{a.status}</StatusChip> },
+    { key: 'cost', header: 'Cost', align: 'right', render: (a) => <Amt v={a.cost} />, sortValue: (a) => a.cost },
+    { key: 'revaluation', header: 'Revaluation', align: 'right', render: (a) => <Amt v={a.revaluation} />, sortValue: (a) => a.revaluation, hidden: true },
+    { key: 'accumulated', header: 'Accumulated, book 1', align: 'right', render: (a) => <Amt v={a.accumulated} />, sortValue: (a) => a.accumulated },
+    { key: 'netBookValue', header: 'Net book value, book 1 (ledger)', align: 'right', render: (a) => <Amt v={a.netBookValue} />, sortValue: (a) => a.netBookValue },
+    { key: 'netBookValue2', header: 'Net book value, book 2 (sub-ledger only)', align: 'right', render: (a) => <Amt v={a.netBookValue2} />, sortValue: (a) => a.netBookValue2 },
+    { key: 'actions', header: '', sortable: false, filter: false, render: (a) => (a.status === 'ACTIVE' && can('fi.asset.dispose') ? <Button size="sm" onClick={() => setDisposing(a.asset)}>Dispose</Button> : null) },
+  ];
+  const act = async (number, action, params, ok) => run(() => fiDocs.act('ASSET', number, action, params), ok);
   return (
     <>
-      <PageHeader title="Asset register" subtitle="Cost, revaluation, accumulated depreciation and net book value per asset. Book 2 (US GAAP) is tracked in the sub-ledger only." />
-      <Card>
-        <Async q={q}>{(r) => r.rows.length === 0 ? <Empty>No assets in company {company}.</Empty> : (
-          <table className="tbl compact" aria-label="Asset register">
-            <thead><tr><th>Asset</th><th>Description</th><th>Class</th><th>Status</th><th className="r">Cost</th><th className="r">Revaluation</th><th className="r">Accumulated depreciation</th><th className="r">Net book value</th><th className="r">NBV book 2</th></tr></thead>
-            <tbody>
-              {r.rows.map((a) => <tr key={a.asset}><td className="mono">{a.asset}</td><td>{a.description}</td><td>{a.assetClass}</td><td><Badge tone={a.status === 'ACTIVE' ? 'green' : 'gray'}>{a.status}</Badge></td>
-                <td className="r"><Amt v={a.cost} /></td><td className="r"><Amt v={a.revaluation} /></td><td className="r"><Amt v={a.accumulated} /></td><td className="r"><Amt v={a.netBookValue} /></td><td className="r"><Amt v={a.netBookValue2} /></td></tr>)}
-              <tr><th colSpan={4}>Total</th><th className="r"><Amt v={r.totalCost} /></th><th /><th className="r"><Amt v={r.totalAccumulated} /></th><th className="r"><Amt v={r.totalNetBookValue} /></th><th /></tr>
-            </tbody>
+      <PageHeader title="Asset register" subtitle="Cost, revaluation, accumulated depreciation and net book value per asset. Book 1 is posted to the ledger; book 2 (US GAAP) is tracked in the sub-ledger only and is never posted (approval A-13)."
+        actions={<><Link to="/finance/docs/asset/new" className="btn sm">New asset</Link> <Link to="/finance/docs/deprun/new" className="btn sm">New depreciation run</Link></>} />
+      {noRates && <NotConfigured title="No depreciation rate or useful life is configured">No rate and no useful life ships with the product. Enter them per asset class (Asset classes) or per asset after your chartered accountant signs them off (approval A-13).</NotConfigured>}
+      <Feedback state={st} />
+      <TileGrid kind="stat" role="group" aria-label="Register totals">
+        <KpiTile label="Cost and revaluation" value={r ? m(r.totalCost) : undefined} loading={q.loading} />
+        <KpiTile label="Accumulated depreciation, book 1" value={r ? m(r.totalAccumulated) : undefined} loading={q.loading} />
+        <KpiTile label="Net book value, book 1 (ledger)" value={r ? m(r.totalNetBookValue) : undefined} loading={q.loading} />
+        <KpiTile label="Net book value, book 2" value={r ? m(r.rows.filter((x) => x.status !== 'DISPOSED').reduce((t, x) => t + x.netBookValue2, 0)) : undefined} loading={q.loading} hint="sub-ledger only, never posted" />
+      </TileGrid>
+      {(drafts.data ?? []).length > 0 && (
+        <Card title="Waiting to be capitalised">
+          <table className="tbl compact" aria-label="Assets to capitalise">
+            <thead><tr><th>Asset</th><th>Description</th><th>Class</th><th>Acquired</th><th className="r">Cost</th><th /></tr></thead>
+            <tbody>{drafts.data.map((a) => <tr key={a.number}><td className="mono"><Link to={`/finance/docs/asset/${a.number}`}>{a.number}</Link></td><td>{a.data.description}</td><td>{a.data.assetClass}</td><td>{a.data.acquisitionDate}</td><td className="r"><Amt v={a.amount} /></td>
+              <td>{can('fi.asset.capitalise') && <Button size="sm" variant="primary" busy={st.busy} onClick={() => act(a.number, 'capitalise', {}, `Asset ${a.number} capitalised and posted.`)}>Capitalise</Button>}</td></tr>)}</tbody>
           </table>
-        )}</Async>
+        </Card>
+      )}
+      <Card>
+        <label className="inline"><span className="muted">Status</span>
+          <select aria-label="Asset status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="ACTIVE">Active</option><option value="DISPOSED">Disposed</option></select></label>
+        {q.error && !r ? <ErrorState errors={q.error.errors ?? [String(q.error)]} /> : !r ? <p className="muted" role="status">Loading the register...</p> : (
+          <DataTable columns={columns} rows={r.rows} rowKey={(a) => a.asset} label="Asset register" empty={`No assets in company ${company}. Create an asset, then capitalise it.`} emptyTitle="No assets" />
+        )}
       </Card>
+      <Dialog open={!!disposing} onClose={() => setDisposing(null)} title={`Dispose of ${disposing ?? ''}`}
+        footer={<><Button onClick={() => setDisposing(null)}>Cancel</Button><Button variant="danger" onClick={async () => {
+          const n = disposing; const proceeds = parseAmount(dispose.proceeds);
+          if (Number.isNaN(proceeds)) return;
+          setDisposing(null);
+          await act(n, 'dispose', { disposalDate: dispose.date, proceeds }, `Asset ${n} disposed.`);
+        }}>Dispose</Button></>}>
+        <p className="muted small">Depreciation must be run up to the month before the disposal date. Gain or loss is posted through the ledger; book 2 is not posted.</p>
+        <label>Disposal date<input type="date" aria-label="Disposal date" value={dispose.date} onChange={(e) => setDispose({ ...dispose, date: e.target.value })} /></label>
+        <label>Sale proceeds (0 = scrapped)<input aria-label="Sale proceeds" className="amt" value={dispose.proceeds} onChange={(e) => setDispose({ ...dispose, proceeds: e.target.value })} /></label>
+      </Dialog>
     </>
   );
 }
@@ -113,13 +170,29 @@ function DepreciationPreview({ doc }) {
   const { can } = useAuth();
   const [shown, setShown] = useState(false);
   const q = useQuery(() => (shown ? fiAssets.preview(doc.companyCode, doc.data.period) : Promise.resolve(null)), [shown, doc.number]);
+  if (doc.status === 'POSTED' && doc.data.detail) {
+    const m = (v) => showValue({ type: 'MONEY' }, v);
+    return (
+      <Card title="Depreciation by book">
+        <table className="tbl compact" aria-label="Depreciation by book">
+          <thead><tr><th>Book</th><th className="r">Depreciation</th><th>Where it is kept</th></tr></thead>
+          <tbody>
+            <tr><td>Book 1</td><td className="r num">{m(doc.data.totalBook1)}</td><td>Posted to the ledger (document {doc.data.fiDocument})</td></tr>
+            <tr><td>Book 2 (US GAAP)</td><td className="r num">{m(doc.data.totalBook2)}</td><td>Asset sub-ledger only; never posted (approval A-13)</td></tr>
+          </tbody>
+        </table>
+        <p className="muted small">{doc.data.assets} asset(s) depreciated through {doc.data.period}. Rates and useful lives come from your asset classes and assets; none ships with the product.</p>
+      </Card>
+    );
+  }
   if (doc.status !== 'DRAFT' || !can('fi.asset.depreciate')) return null;
   return (
     <Card title="Preview" right={<button className="btn" onClick={() => setShown(true)}>Show what this run would depreciate</button>}>
       {!shown ? <p className="muted">Nothing is booked by the preview.</p> : (
         <Async q={q}>{(lines) => lines.length === 0 ? <Empty>Nothing to depreciate for this period.</Empty> : (
-          <table className="tbl compact" aria-label="Depreciation preview"><thead><tr><th>Asset</th><th>Class</th><th className="r">Months</th><th className="r">Book 1</th><th className="r">Book 2</th></tr></thead>
-            <tbody>{lines.map((l) => <tr key={l.asset}><td className="mono">{l.asset}</td><td>{l.assetClass}</td><td className="r">{l.months}</td><td className="r"><Amt v={l.book1} /></td><td className="r"><Amt v={l.book2} /></td></tr>)}</tbody></table>
+          <table className="tbl compact" aria-label="Depreciation preview"><thead><tr><th>Asset</th><th>Class</th><th className="r">Months</th><th className="r">Book 1 (posted to the ledger)</th><th className="r">Book 2 (sub-ledger only, never posted)</th></tr></thead>
+            <tbody>{lines.map((l) => <tr key={l.asset}><td className="mono">{l.asset}</td><td>{l.assetClass}</td><td className="r">{l.months}</td><td className="r"><Amt v={l.book1} /></td><td className="r"><Amt v={l.book2} /></td></tr>)}
+              <tr className="total"><th colSpan={3}>Total per book</th><th className="r"><Amt v={lines.reduce((t, l) => t + l.book1, 0)} /></th><th className="r"><Amt v={lines.reduce((t, l) => t + l.book2, 0)} /></th></tr></tbody></table>
         )}</Async>
       )}
     </Card>
@@ -281,7 +354,7 @@ function CloseTasks({ doc }) {
 
 export const fiExtras = (doc, type) => {
   if (type.kind === 'CLOSERUN') return <CloseTasks doc={doc} />;
-  if (type.kind === 'CUSTRECEIPT') return <CashSuggestions doc={doc} />;
+  if (type.kind === 'CUSTRECEIPT') return <><FxBox doc={doc} /><RealisedFxBox doc={doc} /><CashSuggestions doc={doc} /></>;
   if (type.kind === 'DUNNINGRUN') return <DunningNotices doc={doc} />;
   if (type.kind === 'DEPRUN') return <DepreciationPreview doc={doc} />;
   if (type.kind === 'PAYRUN') return <Proposal doc={doc} />;

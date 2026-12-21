@@ -1,4 +1,4 @@
-// Browser end-to-end of the jurisdiction-neutral tax structure (wave 7): empty by default, configuration check, calculation preview from configured rules only, tax service requests recorded as NOT_TRANSMITTED, inbound tax document capture and reconciliation. Run against the dev harness (restart it first):
+// Browser end-to-end of the jurisdiction-neutral tax structure (wave 7): empty by default, configuration check, calculation preview from configured rules only, tax service requests recorded as NOT_TRANSMITTED, inbound tax document capture and reconciliation. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node wave5.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

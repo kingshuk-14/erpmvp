@@ -59,11 +59,30 @@ public class SpcService {
         return d;
     }
 
-    private Set<Integer> rules() {
-        String s = config.string(QmConfig.Keys.SPC_RULES, null);
+    /** The rules that run and their run lengths: a rule set of reference data (named by the parameter, else by qm.spc.ruleset), else the plain list in qm.spc.rules with the default lengths. */
+    record RuleSet(String code, Set<Integer> rules, int run, int trend, int alternating) {}
+
+    private static Set<Integer> parseRules(String s) {
         Set<Integer> out = new TreeSet<>();
         for (String t : (s == null || s.isBlank() ? "1,2,3,4,5,6" : s).split("[,;\\s]+")) { try { int r = Integer.parseInt(t.trim()); if (r >= 1 && r <= 6) out.add(r); } catch (NumberFormatException ignored) { /* skip */ } }
         return out;
+    }
+
+    RuleSet ruleSet(Doc param) {
+        String named = param == null ? null : Data.str(param.data(), "ruleset");
+        final String code = named != null && !named.isBlank() ? named : config.string(QmConfig.Keys.SPC_RULESET, null);
+        if (code == null || code.isBlank()) return new RuleSet(null, parseRules(config.string(QmConfig.Keys.SPC_RULES, null)), 9, 6, 14);
+        Doc rs = store().find("ref." + QmDocTypes.SPC_RULESET, code).filter(d -> "ACTIVE".equals(d.status())).orElseThrow(() -> new PlatformException.Invalid("SPC rule set " + code + " is not configured or is switched off; no signal rules can run (fail closed). Maintain it under Configuration."));
+        Set<Integer> rules = parseRules(Data.str(rs.data(), "rules"));
+        if (rules.isEmpty()) throw new PlatformException.Invalid("SPC rule set " + code + " names no rule (1 to 6).");
+        return new RuleSet(code, rules, len(rs, "runLength", 9), len(rs, "trendLength", 6), len(rs, "alternatingLength", 14));
+    }
+
+    private static int len(Doc rs, String key, int dflt) {
+        if (rs.data().get(key) == null) return dflt;
+        long v = Data.lng(rs.data(), key);
+        if (v < 2 || v > 50) throw new PlatformException.Invalid("SPC rule set " + rs.number() + ": " + key + " must be between 2 and 50.");
+        return (int) v;
     }
 
     private static double[] vals(Doc s) { return Data.lines(s.data()).stream().mapToDouble(l -> Qty.milli(l.get("value")) / 1000.0).toArray(); }
@@ -130,22 +149,33 @@ public class SpcService {
         out.put("capability", cap);
 
         List<Map<String, Object>> signals = new ArrayList<>();
-        Set<Integer> on = rules();
+        RuleSet rsd = ruleSet(p);
+        Set<Integer> on = rsd.rules();
+        int run = rsd.run(), trend = rsd.trend(), alt = rsd.alternating();
         for (int i = 0; i < k; i++) {
             List<Integer> hit = new ArrayList<>();
             if (on.contains(1) && (xbar[i] > ucl || xbar[i] < lcl)) hit.add(1);
-            if (on.contains(2) && i >= 8 && sameSide(xbar, xbb, i - 8, i)) hit.add(2);
-            if (on.contains(3) && i >= 5 && monotone(xbar, i - 5, i)) hit.add(3);
-            if (on.contains(4) && i >= 13 && alternating(xbar, i - 13, i)) hit.add(4);
+            if (on.contains(2) && i >= run - 1 && sameSide(xbar, xbb, i - (run - 1), i)) hit.add(2);
+            if (on.contains(3) && i >= trend - 1 && monotone(xbar, i - (trend - 1), i)) hit.add(3);
+            if (on.contains(4) && i >= alt - 1 && alternating(xbar, i - (alt - 1), i)) hit.add(4);
             if (on.contains(5) && i >= 2 && beyond(xbar, xbb, sigmaX, 2, i - 2, i, 2)) hit.add(5);
             if (on.contains(6) && i >= 4 && beyond(xbar, xbb, sigmaX, 1, i - 4, i, 4)) hit.add(6);
-            for (int r : hit) { signals.add(Data.mapOf("chart", "XBAR", "rule", r, "point", i + 1, "sample", samples.get(i).number(), "text", RULE_TEXT[r])); ((List<String>) points.get(i).get("signals")).add("XBAR-R" + r); }
+            for (int r : hit) { signals.add(Data.mapOf("chart", "XBAR", "rule", r, "point", i + 1, "sample", samples.get(i).number(), "text", ruleText(r, run, trend, alt))); ((List<String>) points.get(i).get("signals")).add("XBAR-R" + r); }
             if (on.contains(1) && (rng[i] > uclR || rng[i] < lclR)) { signals.add(Data.mapOf("chart", "R", "rule", 1, "point", i + 1, "sample", samples.get(i).number(), "text", RULE_TEXT[1])); ((List<String>) points.get(i).get("signals")).add("R-R1"); }
         }
         out.put("signals", signals);
         out.put("status", signals.isEmpty() ? "IN_CONTROL" : "SIGNALS");
-        out.put("rulesActive", new ArrayList<>(on));
+        out.put("rulesActive", new ArrayList<>(on)); out.put("ruleSet", rsd.code());
         return out;
+    }
+
+    static String ruleText(int r, int run, int trend, int alt) {
+        return switch (r) {
+            case 2 -> run + " points in a row on one side of the centre line";
+            case 3 -> trend + " points in a row steadily rising or falling";
+            case 4 -> alt + " points in a row alternating up and down";
+            default -> RULE_TEXT[r];
+        };
     }
 
     private static boolean sameSide(double[] x, double c, int from, int to) {
@@ -180,7 +210,9 @@ public class SpcService {
     public List<Map<String, Object>> overview() {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Doc p : store().list(RecordStore.Query.of(QmDocTypes.SPCPARAM).limit(5000))) {
-            Map<String, Object> c = chart(p.number());
+            Map<String, Object> c;
+            try { c = chart(p.number()); }
+            catch (PlatformException.Invalid e) { out.add(Data.mapOf("parameter", p.number(), "name", Data.str(p.data(), "name"), "status", p.status(), "subgroups", 0, "chartStatus", "CONFIG_ERROR", "message", e.getMessage(), "signals", 0)); continue; }
             Map<String, Object> cap = c.get("capability") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
             out.add(Data.mapOf("parameter", p.number(), "name", Data.str(p.data(), "name"), "status", p.status(), "subgroups", c.get("subgroups"), "chartStatus", c.get("status"), "cp", cap.get("cp"), "cpk", cap.get("cpk"), "signals", ((List<?>) c.get("signals")).size()));
         }

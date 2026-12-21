@@ -20,9 +20,19 @@ public class InMemoryAuditStore implements AuditStore {
                 Row r = rows.get(i);
                 if ((f.module() == null || Objects.equals(f.module(), r.module())) && (f.actor() == null || Objects.equals(f.actor(), r.actor()))
                         && (f.objectType() == null || Objects.equals(f.objectType(), r.objectType()))
-                        && (f.objectId() == null || Objects.equals(f.objectId(), r.objectId()))) out.add(r);
+                        && (f.objectId() == null || Objects.equals(f.objectId(), r.objectId()))
+                        && (f.actionPrefix() == null || r.action().startsWith(f.actionPrefix())) && (f.from() == null || !r.at().isBefore(f.from())) && (f.to() == null || r.at().isBefore(f.to()))) out.add(r);
             }
         }
         return out;
     }
+
+    @Override
+    public long purgeBefore(java.time.Instant cutoff) {
+        if (cutoff.isAfter(java.time.Instant.now().minus(java.time.Duration.ofDays(90)))) throw new IllegalStateException("audit.purge_before: the cutoff must be at least 90 days in the past");
+        synchronized (rows) { long n = rows.stream().filter(r -> r.at().isBefore(cutoff)).count(); rows.removeIf(r -> r.at().isBefore(cutoff)); return n; }
+    }
+
+    @Override
+    public long countBefore(java.time.Instant cutoff) { synchronized (rows) { return rows.stream().filter(r -> r.at().isBefore(cutoff)).count(); } }
 }

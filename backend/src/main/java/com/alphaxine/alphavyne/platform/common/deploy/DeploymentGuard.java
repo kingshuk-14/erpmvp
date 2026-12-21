@@ -17,6 +17,8 @@ import java.util.stream.Collectors;
  *   <li>JWT_SECRET and MFA_ENCRYPTION_KEY are mandatory, at least {@value #MIN_SECRET_LENGTH} characters, not trivially repetitive and not equal
  *       to each other; the random-per-start fallback exists only in {@code dev};</li>
  *   <li>local accounts (HS256 tokens) are refused for more than one replica and for an internet-facing deployment: OIDC first;</li>
+ *   <li>the customer portal may only be declared publicly exposed ({@code portal.public_exposure=true}) together with a non-empty WAF marker (WP-13); the marker's
+ *       presence is all this process can check, it cannot see the WAF itself;</li>
  *   <li>schema migrations in the application process ({@code on-start}) are refused: the migration user (DDL) and the runtime user (DML) are
  *       separate, so migrations run as a one-shot job ({@code only}) and the replicas start with {@code skip}.</li>
  * </ul>
@@ -27,7 +29,13 @@ public final class DeploymentGuard {
     static final int MIN_DISTINCT_CHARS = 8;
 
     /** Everything the guard needs; secrets are already resolved values (never references). Values are never put into messages. */
-    public record Settings(Set<String> profiles, String authMode, String jwtSecret, String mfaKey, int replicas, boolean internetFacing, String migrationsMode) {}
+    public record Settings(Set<String> profiles, String authMode, String jwtSecret, String mfaKey, int replicas, boolean internetFacing, String migrationsMode,
+                           boolean portalPublicExposure, String wafMarker) {
+        /** The settings before WP-13: the customer portal is not exposed publicly and no WAF marker is configured. */
+        public Settings(Set<String> profiles, String authMode, String jwtSecret, String mfaKey, int replicas, boolean internetFacing, String migrationsMode) {
+            this(profiles, authMode, jwtSecret, mfaKey, replicas, internetFacing, migrationsMode, false, null);
+        }
+    }
 
     private DeploymentGuard() {}
 
@@ -61,6 +69,8 @@ public final class DeploymentGuard {
         if (local && s.internetFacing()) v.add("local accounts are not allowed for an internet-facing deployment (INTERNET_FACING=true); set AUTH_MODE=oidc first");
         String mig = s.migrationsMode() == null ? "" : s.migrationsMode().trim().toLowerCase(Locale.ROOT);
         if (mig.isEmpty() || mig.equals("on-start")) v.add("MIGRATIONS_MODE=on-start would run schema migrations as the runtime database user; run the migration job as the separate migration user (MIGRATIONS_MODE=only) and start the application with MIGRATIONS_MODE=skip");
+        if (s.portalPublicExposure() && (s.wafMarker() == null || s.wafMarker().isBlank()))
+            v.add("portal.public_exposure=true needs a WAF marker (PORTAL_WAF_MARKER: the name of the WAF/CDN rule set or ticket in front of the customer portal); without one the portal is not allowed to face the internet (WP-13)");
         return v;
     }
 
@@ -84,5 +94,18 @@ public final class DeploymentGuard {
         if (ddlReasons == null || ddlReasons.isEmpty()) return null;
         return "Refusing to start: the runtime database user can run DDL (" + String.join("; ", ddlReasons)
                 + "). Use a separate DML-only user for the application (see deploy/postgres/init/02-roles.sh) and keep the DDL-capable migration user for the migration job only.";
+    }
+
+    /**
+     * Go-live gate rule (A-812, wave 9). Outside the dev profile, every company code must have fi.migration.go_live_gate on (or the key must be on for all companies when none exists yet),
+     * otherwise postings would be accepted before the opening-balance reconciliation is signed off. Returns the refusal text, or null when acceptable.
+     *
+     * @param unguarded the company codes (or "*" when no company exists yet) for which the gate is off
+     */
+    public static String goLiveGateViolation(Set<String> profiles, List<String> unguarded) {
+        if (isDev(profiles)) return null;
+        if (unguarded == null || unguarded.isEmpty()) return null;
+        return "Refusing to start: fi.migration.go_live_gate is off for " + String.join(", ", unguarded)
+                + ". Outside the dev profile no posting may be accepted before the opening-balance reconciliation is signed off (A-812); switch the configuration item on in the Admin Console (scope '*' covers every company code) before starting.";
     }
 }

@@ -1,0 +1,6 @@
+/* Production module: the printable traveller (wave 9b). Everything except the traveller is hidden when printing. */
+@media print {
+  header, nav, .shell-bar, .side-nav, .no-print, .parked-banner, .skip-link, button { display: none !important; }
+  .traveller { display: block !important; }
+  main { margin: 0 !important; padding: 0 !important; }
+}

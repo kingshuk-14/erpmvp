@@ -1,4 +1,4 @@
-// Browser end-to-end of PLM depth: document vault and control (revisions, STEP ingestion, markups, e-signature release), EBOM to MBOM gates, standard parts, requirements traceability, as-built and product record. Run against the dev harness (restart it first):
+// Browser end-to-end of PLM depth: document vault and control (revisions, STEP ingestion, markups, e-signature release), EBOM to MBOM gates, standard parts, requirements traceability, as-built and product record. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node plm.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -63,7 +63,7 @@ await step('create a controlled model document in the browser and upload a STEP 
   await go('/plm/document');
   await page.getByRole('link', { name: 'New' }).first().click();
   await page.getByLabel('Title').fill('Bracket model (e2e demo)');
-  await page.getByLabel('Class').selectOption('MODEL');
+  await page.getByLabel('Class', { exact: true }).selectOption('MODEL');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('heading', { name: /Controlled document DOC-/ }).waitFor();
   DOC = (await page.getByRole('heading', { name: /Controlled document DOC-/ }).innerText()).match(/DOC-\d+/)[0];

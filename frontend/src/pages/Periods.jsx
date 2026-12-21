@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, useQuery } from '../api.js';
 import { useView } from '../modules/finance/hooks.jsx';
 import { fyLabel } from '../modules/finance/dates.js';
-import { PageHeader, Card, Badge, Errors, Async } from '../components/ui.jsx';
+import { PageHeader, Card, Badge, Errors, Async, Tile, TileGrid } from '../components/ui.jsx';
 
 export default function Periods() {
   const { company } = useView();
@@ -22,17 +22,17 @@ export default function Periods() {
             <Errors errors={errors} />
             {years.map((y) => (
               <Card key={y} title={fyLabel(y)}>
-                <div className="periods">
+                <TileGrid kind="mini">
                   {periods.filter((p) => p.fy === y).sort((a, b) => a.id.localeCompare(b.id)).map((p) => (
-                    <div key={p.id} className={`period ${p.status.toLowerCase()}`}>
+                    <Tile key={p.id} kind="mini" dense fill={p.status === 'CLOSED' ? 'muted' : undefined}>
                       <div className="mono">{p.id}</div>
                       <Badge tone={p.status === 'OPEN' ? 'green' : 'red'}>{p.status}</Badge>
                       <button className="btn ghost" onClick={() => run(() => api.setPeriod(company, p.id, p.status === 'OPEN' ? 'CLOSED' : 'OPEN'))}>
                         {p.status === 'OPEN' ? 'Close' : 'Reopen'}
                       </button>
-                    </div>
+                    </Tile>
                   ))}
-                </div>
+                </TileGrid>
               </Card>
             ))}
             <Card title="Activity log">

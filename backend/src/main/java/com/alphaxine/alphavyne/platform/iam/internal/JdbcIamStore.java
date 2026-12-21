@@ -49,8 +49,12 @@ class JdbcIamStore implements IamStore {
     static final String Q_UPSERT_PERM = "INSERT INTO iam.permission (code, module, description) VALUES (?, ?, ?) "
             + "ON CONFLICT (code) DO UPDATE SET module = EXCLUDED.module, description = EXCLUDED.description";
     static final String Q_PERMS = "SELECT code, description FROM iam.permission ORDER BY code";
-    static final String Q_USER_PERMS = "SELECT DISTINCT rp.permission FROM iam.user_role ur "
-            + "JOIN iam.role_permission rp ON rp.role_code = ur.role_code WHERE ur.user_id = ?::uuid";
+    static final String Q_USER_PERMS = "WITH RECURSIVE r(role_code) AS (SELECT role_code FROM iam.user_role WHERE user_id = ?::uuid "
+            + "UNION SELECT ri.included_code FROM iam.role_include ri JOIN r ON ri.role_code = r.role_code) "
+            + "SELECT DISTINCT rp.permission FROM r JOIN iam.role_permission rp ON rp.role_code = r.role_code";
+    static final String Q_INCLUDES = "SELECT role_code, included_code FROM iam.role_include";
+    static final String Q_DEL_INCLUDES = "DELETE FROM iam.role_include WHERE role_code = ?";
+    static final String Q_INS_INCLUDE = "INSERT INTO iam.role_include (role_code, included_code) VALUES (?, ?)";
 
     private final JdbcTemplate jdbc;
 
@@ -161,5 +165,16 @@ class JdbcIamStore implements IamStore {
 
     @Override public Set<String> permissionsOfUser(String userId) {
         return new LinkedHashSet<>(jdbc.query(Q_USER_PERMS, (rs, n) -> rs.getString(1), userId));
+    }
+
+    @Override public Map<String, Set<String>> roleIncludes() {
+        Map<String, Set<String>> m = new TreeMap<>();
+        jdbc.query(Q_INCLUDES, rs -> { m.computeIfAbsent(rs.getString("role_code"), k -> new LinkedHashSet<>()).add(rs.getString("included_code")); });
+        return m;
+    }
+
+    @Override public void setRoleIncludes(String role, Set<String> included) {
+        jdbc.update(Q_DEL_INCLUDES, role);
+        for (String r : included) jdbc.update(Q_INS_INCLUDE, role, r);
     }
 }

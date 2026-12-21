@@ -40,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DocEngineImpl implements DocEngine, ApprovalListener {
     public static final String IN_APPROVAL = "IN_APPROVAL";
     static final String LINES = "lines";
+    static final String CUSTOM = "custom";
 
     private final List<DocTypeProvider> providers;
     private final List<DocHook> hooks;
@@ -52,9 +53,69 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
     private final MasterDataDirectory master;
     private final OrgDirectory org;
     private final Clock clock;
+    private final List<com.alphaxine.alphavyne.platform.records.api.CustomFieldPolicy> customPolicies;
+    private List<com.alphaxine.alphavyne.platform.records.api.RecordRules> rules = List.of();
+
+    /** Cross-cutting configured rules (masking, own rows, formats, external numbers, module activation, duplicates); none in a plain unit test. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRules(List<com.alphaxine.alphavyne.platform.records.api.RecordRules> r) { this.rules = r == null ? List.of() : r; }
+
+    private List<com.alphaxine.alphavyne.platform.records.api.ReadAccessSink> readSinks = List.of();
+
+    /** Read-access log (PLATFORM-043): told about every read; none in a plain unit test. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setReadSinks(List<com.alphaxine.alphavyne.platform.records.api.ReadAccessSink> s) { this.readSinks = s == null ? List.of() : s; }
+
+    private void reads(DocType t, String number, String company, int rows, Principal by) {
+        for (var s : readSinks) { try { s.read(t.module(), t.kind(), number, company, rows, by); } catch (RuntimeException e) { /* a log must not change what a read does */ } }
+    }
+
+    private java.util.Set<String> masked(DocType t, Principal by) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (var r : rules) out.addAll(r.maskedFields(t.module(), t.kind(), by));
+        return out;
+    }
+
+    private java.util.Set<String> masked(DocType t, Doc d, Principal by) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (var r : rules) out.addAll(r.maskedFields(t.module(), t.kind(), d, by));
+        return out;
+    }
+
+    /** A copy of the document with the fields the caller may not see replaced by ***; the stored document is untouched. */
+    private Doc mask(DocType t, Doc d, Principal by) {
+        if (d == null || rules.isEmpty()) return d;
+        java.util.Set<String> m = masked(t, d, by);
+        if (m.isEmpty()) return d;
+        if (m.contains("amount")) d = d.withAmount(0);
+        Map<String, Object> data = new LinkedHashMap<>(d.data());
+        for (String f : m) if (data.get(f) != null) data.put(f, com.alphaxine.alphavyne.platform.records.api.RecordRules.MASK);
+        if (data.get(LINES) instanceof List<?> ls) {
+            List<Object> out = new ArrayList<>();
+            for (Object o : ls) {
+                if (o instanceof Map<?, ?> lm) { Map<String, Object> c = new LinkedHashMap<>(); lm.forEach((k, v) -> c.put(String.valueOf(k), m.contains(String.valueOf(k)) && v != null ? com.alphaxine.alphavyne.platform.records.api.RecordRules.MASK : v)); out.add(c); } else out.add(o);
+            }
+            data.put(LINES, out);
+        }
+        return d.withData(data);
+    }
+
+    private List<String> ruleErrors(DocType t, Map<String, Object> data, Doc existing, Principal by) {
+        List<String> out = new ArrayList<>();
+        for (var r : rules) out.addAll(r.validate(t.module(), t.kind(), data, existing, by));
+        return out;
+    }
 
     public DocEngineImpl(List<DocTypeProvider> providers, List<DocHook> hooks, RecordStores stores, NumberingApi numbering, DocumentLinks links,
                          AuditLog audit, ApprovalApi approvals, EventPublisher events, MasterDataDirectory master, OrgDirectory org, Clock clock) {
+        this(providers, hooks, stores, numbering, links, audit, approvals, events, master, org, clock, List.of());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DocEngineImpl(List<DocTypeProvider> providers, List<DocHook> hooks, RecordStores stores, NumberingApi numbering, DocumentLinks links,
+                         AuditLog audit, ApprovalApi approvals, EventPublisher events, MasterDataDirectory master, OrgDirectory org, Clock clock,
+                         List<com.alphaxine.alphavyne.platform.records.api.CustomFieldPolicy> customPolicies) {
+        this.customPolicies = customPolicies;
         this.providers = providers;
         this.hooks = hooks;
         this.stores = stores;
@@ -93,6 +154,17 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
 
     private static void need(Principal p, String permission) {
         if (p == null || !p.has(permission)) throw new PlatformException.Forbidden("Your roles do not include " + permission + ".");
+    }
+
+    /** Hooks that serve the kind may hide a document from the caller (row-level access, see {@link DocHook#visible}); a hidden document is reported as not found. */
+    private boolean visibleTo(DocType t, Doc d, Principal p) {
+        for (DocHook h : hooks) if (h.module().equals(t.module()) && h.handles(t.kind()) && !h.visible(d, p)) return false;
+        for (var r : rules) if (!r.rowVisible(t.module(), t.kind(), d, p)) return false;
+        return true;
+    }
+
+    private void hiddenCheck(DocType t, Doc d, Principal p) {
+        if (!visibleTo(t, d, p)) throw new PlatformException.NotFound(t.label() + " " + d.number() + " not found.");
     }
 
     private void scope(DocType t, Doc d, Principal p) {
@@ -199,7 +271,19 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
     private Map<String, Object> clean(DocType t, Map<String, Object> header, List<Map<String, Object>> lines, List<String> errors) {
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Object> in = header == null ? Map.of() : header;
-        for (String k : in.keySet()) if (t.fields().stream().noneMatch(f -> f.name().equals(k)) && !k.equals(LINES)) errors.add("Unknown field '" + k + "'.");
+        var policies = customPolicies.stream().filter(cp -> cp.serves(t.module(), t.kind())).toList();
+        for (String k : in.keySet()) if (t.fields().stream().noneMatch(f -> f.name().equals(k)) && !k.equals(LINES) && !(k.equals(CUSTOM) && !policies.isEmpty())) errors.add("Unknown field '" + k + "'.");
+        if (!policies.isEmpty() && in.get(CUSTOM) != null) {
+            if (in.get(CUSTOM) instanceof Map<?, ?> raw) {
+                Map<String, Object> merged = new LinkedHashMap<>();
+                for (var cp : policies) merged.putAll(cp.clean(t.module(), t.kind(), (Map<String, Object>) raw, errors));
+                if (!merged.isEmpty()) out.put(CUSTOM, merged);
+            } else errors.add("Custom fields must be an object of code and value.");
+        } else if (!policies.isEmpty()) {
+            Map<String, Object> merged = new LinkedHashMap<>();
+            for (var cp : policies) merged.putAll(cp.clean(t.module(), t.kind(), Map.of(), errors));   // required custom fields must be given even when nothing was sent
+            if (!merged.isEmpty()) out.put(CUSTOM, merged);
+        }
         for (Field f : t.fields()) {
             Object c = coerce(t, f, in.get(f.name()), "", errors);
             if (c != null) out.put(f.name(), c);
@@ -268,13 +352,19 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Doc probe = build(t, null, data, by, "?", true);
         scope(t, probe, by);
-        String number = numbering.next(t.numberKey(), "*", 0);
+        for (var r : rules) if (!r.moduleActive(t.module(), probe.companyCode())) throw new PlatformException.Conflict("The " + t.module().toUpperCase(java.util.Locale.ROOT) + " module is switched off for company code " + probe.companyCode() + ".");
+        List<String> ruleProblems = ruleErrors(t, data, null, by);
+        if (!ruleProblems.isEmpty()) throw new PlatformException.Invalid(ruleProblems);
+        String external = null;
+        for (var r : rules) if (external == null) external = r.externalNumber(t.module(), t.kind(), data);
+        if (external != null && store(t).find(kind, external).isPresent()) throw new PlatformException.Conflict("The number " + external + " is already used.");
+        String number = external != null ? external : numbering.next(t.numberKey(), "*", 0);
         Doc built = build(t, null, data, by, number, true);
         Doc d = hook(t).map(h -> h.beforeSave(built, by, true)).orElse(built);
         Doc saved = store(t).insert(d);
         audit(by, t, "CREATED", null, saved);
         publish(t, "created", saved);
-        return saved;
+        return mask(t, saved, by);
     }
 
     @Override
@@ -286,6 +376,7 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         if (errors.isEmpty() && by != null) {
             try { scope(t, build(t, null, data, by, "?", true), by); }
             catch (PlatformException.Forbidden e) { errors.add(e.getMessage()); }
+            errors.addAll(ruleErrors(t, data, null, by));
         }
         return errors;
     }
@@ -297,6 +388,7 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         need(by, t.createPermission());
         Doc cur = store(t).findForUpdate(kind, number).orElseThrow(() -> new PlatformException.NotFound(t.label() + " " + number + " not found."));
         scope(t, cur, by);
+        hiddenCheck(t, cur, by);
         if (!t.editableStatuses().contains(cur.status())) throw new PlatformException.Conflict(t.label() + " " + number + " is " + cur.status() + " and can no longer be edited.");
         if (version != null && version != cur.version()) throw new PlatformException.Conflict("The document was changed by someone else; reload and retry.");
         List<String> errors = new ArrayList<>();
@@ -306,13 +398,16 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         for (Map.Entry<String, Object> e : cur.data().entrySet()) {
             if (t.fields().stream().noneMatch(f -> f.name().equals(e.getKey())) && !e.getKey().equals(LINES)) data.put(e.getKey(), e.getValue());
         }
+        for (String f : masked(t, by)) { if (cur.data().containsKey(f)) data.put(f, cur.data().get(f)); else data.remove(f); }   // a field the caller cannot see is never overwritten by what the screen sent back
+        List<String> ruleProblems = ruleErrors(t, data, cur, by);
+        if (!ruleProblems.isEmpty()) throw new PlatformException.Invalid(ruleProblems);
         Doc built = build(t, cur, data, by, number, false);
         scope(t, built, by);
         Doc d = hook(t).map(h -> h.beforeSave(built, by, false)).orElse(built);
         save(t, d);
         Doc saved = store(t).find(kind, number).orElseThrow();
         audit(by, t, "UPDATED", cur, saved);
-        return saved;
+        return mask(t, saved, by);
     }
 
     private void save(DocType t, Doc d) {
@@ -324,11 +419,16 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
     @Override
     @Transactional
     public Doc transition(String module, String kind, String number, String action, Map<String, Object> params, Principal by) {
+        return mask(type(module, kind), doTransition(module, kind, number, action, params, by), by);
+    }
+
+    private Doc doTransition(String module, String kind, String number, String action, Map<String, Object> params, Principal by) {
         DocType t = type(module, kind);
         DocType.Transition tr = t.transition(action).orElseThrow(() -> new PlatformException.NotFound(t.label() + " has no action '" + action + "'."));
         need(by, tr.permission());
         Doc cur = store(t).findForUpdate(kind, number).orElseThrow(() -> new PlatformException.NotFound(t.label() + " " + number + " not found."));
         scope(t, cur, by);
+        hiddenCheck(t, cur, by);
         if (!tr.from().contains(cur.status())) {
             throw new PlatformException.Conflict("Cannot " + tr.label().toLowerCase() + ": " + t.label() + " " + number + " is " + cur.status() + " (allowed from " + tr.from() + ").");
         }
@@ -342,7 +442,7 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         }
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
 
-        if (tr.approval()) {
+        if (tr.approval() || hook(t).map(h -> h.routeThroughApproval(cur, action, by)).orElse(false)) {
             Map<String, Object> ctx = new LinkedHashMap<>();
             ctx.put("action", action);
             ctx.put("params", p);
@@ -370,7 +470,7 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
     private Doc execute(DocType t, DocType.Transition tr, Doc cur, Map<String, Object> params, Principal by) {
         Doc base = cur.data().containsKey("approval") ? cur.withData(without(cur.data(), "approval")) : cur;
         Doc after = hook(t).map(h -> h.onTransition(base, tr.action(), params, by)).orElse(base);
-        after = after.withStatus(tr.to());
+        if (tr.to() != null) after = after.withStatus(tr.to());   // a null target keeps the status (owner reassign, ticket assign)
         after = new Doc(after.id(), after.kind(), after.number(), after.companyCode(), after.status(), after.partnerId(), after.docDate(), after.currency(),
                 after.amount(), after.data(), after.createdBy(), after.createdAt(), by.username(), now(), cur.version());
         save(t, after);
@@ -429,7 +529,9 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         need(by, t.readPermission());
         Doc d = store(t).find(kind, number).orElseThrow(() -> new PlatformException.NotFound(t.label() + " " + number + " not found."));
         scope(t, d, by);
-        return d;
+        hiddenCheck(t, d, by);
+        reads(t, number, d.companyCode(), 1, by);
+        return mask(t, d, by);
     }
 
     @Override
@@ -440,8 +542,9 @@ public class DocEngineImpl implements DocEngine, ApprovalListener {
         RecordStore.Query query = new RecordStore.Query(kind, q.companyCode(), q.status(), q.partnerId(), q.text(), q.dataKey(), q.dataValue(), q.limit());
         List<Doc> out = new ArrayList<>();
         for (Doc d : store(t).list(query)) {
-            try { scope(t, d, by); out.add(d); } catch (PlatformException.Forbidden e) { /* outside the caller's org scope: left out */ }
+            try { scope(t, d, by); if (visibleTo(t, d, by)) out.add(mask(t, d, by)); } catch (PlatformException.Forbidden e) { /* outside the caller's org scope: left out */ }
         }
+        if (!out.isEmpty()) reads(t, null, q.companyCode(), out.size(), by);
         return out;
     }
 

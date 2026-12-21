@@ -79,9 +79,15 @@ public final class QmHooks {
 
     @Component
     public static class NcrHook implements DocHook {
+        private final QmW4Service w4;
+        public NcrHook() { this.w4 = null; }
+        @org.springframework.beans.factory.annotation.Autowired
+        public NcrHook(QmW4Service w4) { this.w4 = w4; }
         @Override public String module() { return "qm"; }
         @Override public String kind() { return QmDocTypes.NCR; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return w4 == null ? d : w4.ncrBeforeSave(d); }
         @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) {
+            if (w4 != null && "close".equals(a)) w4.ncrCloseCheck(d);
             Map<String, Object> m = new LinkedHashMap<>(d.data());
             for (var e : p.entrySet()) if (e.getValue() != null) m.put(e.getKey(), e.getValue());
             m.put(a + "By", by.username());
@@ -107,5 +113,31 @@ public final class QmHooks {
         @Override public String kind() { return QmDocTypes.VISIONRESULT; }
         @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d, by.username(), creating); }
         @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.onReview(d, p, by.username()); }
+    }
+
+    /** Gap wave 4: defects recorded against an inspection lot (qm.defect.enabled). */
+    @Component
+    public static class DefectHook implements DocHook {
+        private final QmW4Service s;
+        public DefectHook(QmW4Service s) { this.s = s; }
+        @Override public String module() { return "qm"; }
+        @Override public String kind() { return QmDocTypes.DEFECT; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.defectBeforeSave(d, by.username(), creating); }
+    }
+
+    /** Gap wave 4: items of a non-conformance report (qm.ncr.items_enabled). */
+    @Component
+    public static class NcrItemHook implements DocHook {
+        private final QmW4Service s;
+        public NcrItemHook(QmW4Service s) { this.s = s; }
+        @Override public String module() { return "qm"; }
+        @Override public String kind() { return QmDocTypes.NCRITEM; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.itemBeforeSave(d, creating); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) {
+            Map<String, Object> m = new LinkedHashMap<>(d.data());
+            for (var e : p.entrySet()) if (e.getValue() != null) m.put(e.getKey(), e.getValue());
+            m.put(a + "By", by.username());
+            return d.withData(m);
+        }
     }
 }

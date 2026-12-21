@@ -1,9 +1,12 @@
-// Browser end-to-end of CRM (lead scoring, conversion, pipeline, hand-off to Sales, tickets with SLA, campaigns, customer 360). Run against the dev harness (restart it first):
+// Browser end-to-end of CRM (lead scoring, conversion, pipeline, hand-off to Sales, tickets with SLA, campaigns, customer 360). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node crm.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -88,7 +91,7 @@ await step('sales: qualifies the lead and converts it to an opportunity with a c
   const f = page.getByRole('form', { name: 'Convert lead' });
   await setField('Pipeline stage', 'PROPOSAL');
   await setField('Customer account (optional)', CUSTOMER);
-  await f.getByLabel('Expected close').fill('2026-12-20');
+  await f.getByLabel('Expected close').fill(D(30));
   await f.getByRole('button', { name: /Create opportunity/ }).click();
   await page.getByRole('heading', { name: /Opportunity OP-/ }).waitFor();
   OPP = (await page.getByRole('heading', { name: /Opportunity/ }).innerText()).split(' ').pop();

@@ -39,6 +39,17 @@ import org.springframework.stereotype.Service;
 @Service
 public class SourcingService implements ContractPricing, AwardTerms {
     public static final String CONTRACT_RANGE = "SRC_CONTRACT";
+    private SrcB2Service b2;
+
+    private SrcW3Service w3;
+
+    /** Wave W3 rules (bid revisions and alternatives); optional so that the older constructions keep working. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setW3(SrcW3Service w3) { this.w3 = w3; }
+
+    /** Wave B2 rules (sealed bids, total cost of ownership, rounds, team scoring); optional so that the older constructions keep working. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setB2(SrcB2Service b2) { this.b2 = b2; }
 
     private final RecordStores stores;
     private final NumberingApi numbering;
@@ -131,6 +142,7 @@ public class SourcingService implements ContractPricing, AwardTerms {
                 return rfq;
             }
             case "close" -> {
+                if (b2 != null && b2.sealedActive(rfq)) return rfq;   // sealed: nothing is looked at before the opening
                 Comparison c = compare(rfq.number());
                 long amount = c.recommendedBid() == null ? 0 : c.bids().stream().filter(b -> b.bid().equals(c.recommendedBid())).findFirst().map(BidRow::total).orElse(0L);
                 return rfq.withAmount(amount);
@@ -157,6 +169,8 @@ public class SourcingService implements ContractPricing, AwardTerms {
         if (LocalDate.parse(Data.str(rfq.data(), "deadline")).isBefore(today())) errors.add("The response deadline of RFQ " + rfq.number() + " has passed.");
         for (Doc o : store().list(RecordStore.Query.of(SrcDocTypes.BID).data("rfq", rfq.number()).limit(1000))) {
             if (o.number().equals(d.number()) || "WITHDRAWN".equals(o.status()) || "REJECTED".equals(o.status())) continue;
+            if (b2 != null && b2.superseded(o, rfq)) continue;
+            if (vendor.equals(Data.str(o.data(), "vendor")) && w3 != null && w3.parallelOk(d, o)) continue;
             if (vendor.equals(Data.str(o.data(), "vendor"))) errors.add("Vendor " + vendor + " already has bid " + o.number() + " for this RFQ (withdraw it first).");
         }
         long ts = d.data().get("technicalScore") == null ? 0 : Data.lng(d.data(), "technicalScore");
@@ -176,11 +190,15 @@ public class SourcingService implements ContractPricing, AwardTerms {
         Map<String, Object> data = new LinkedHashMap<>(d.data());
         data.put("complete", seen.size() == rfqLines.size());
         data.put("total", total);
-        return d.withData(data).withAmount(total);
+        Doc out = d.withData(data).withAmount(total);
+        return b2 == null ? out : b2.stampBid(out, rfq, false);
     }
 
     Doc onBid(Doc bid, String action, Map<String, Object> params, Principal by) {
-        if ("submit".equals(action)) { beforeSaveBid(bid, by); }
+        if ("submit".equals(action)) {
+            Doc checked = beforeSaveBid(bid, by);
+            if (b2 != null) bid = b2.stampBid(checked, store().find(SrcDocTypes.RFQ, Data.str(bid.data(), "rfq")).orElseThrow(), true);
+        }
         if ("score".equals(action)) {
             long s = Data.lng(params, "technicalScore");
             if (s < 0 || s > 100) throw new PlatformException.Invalid("The technical score must be between 0 and 100.");
@@ -221,18 +239,28 @@ public class SourcingService implements ContractPricing, AwardTerms {
     }
 
     /** Weighted comparative statement of the submitted bids of an RFQ. Only bids that price every line are ranked. Pure arithmetic on integers (basis points). */
-    public Comparison compare(String rfqNumber) {
+    public Comparison compare(String rfqNumber) { return compare(rfqNumber, true); }
+
+    Comparison compare(String rfqNumber, boolean gate) {
         Doc rfq = store().find(SrcDocTypes.RFQ, rfqNumber).orElseThrow(() -> new PlatformException.NotFound("RFQ " + rfqNumber + " not found."));
+        if (gate && b2 != null) b2.requireOpened(rfq);
         Weights w = weights(rfq.companyCode());
         Map<Long, Map<String, Object>> lines = lineIndex(rfq);
         List<Doc> bids = new ArrayList<>();
         for (Doc b : store().list(RecordStore.Query.of(SrcDocTypes.BID).data("rfq", rfq.number()).limit(1000))) if ("SUBMITTED".equals(b.status()) || "AWARDED".equals(b.status()) || "REJECTED".equals(b.status())) bids.add(b);
         bids.sort(Comparator.comparing(Doc::number));
+        if (b2 != null) {   // best and final offers: only the latest round of a vendor counts
+            Map<String, Long> latest = new LinkedHashMap<>();
+            for (Doc b : bids) latest.merge(Data.str(b.data(), "vendor"), Data.lng(b.data(), "round"), Math::max);
+            bids.removeIf(b -> Data.lng(b.data(), "round") < latest.get(Data.str(b.data(), "vendor")));
+        }
+        Map<String, Long> totals = new LinkedHashMap<>();
+        for (Doc b : bids) totals.put(b.number(), b2 == null ? Data.lng(b.data(), "total") : b2.comparisonTotal(rfq, b));
         long minTotal = Long.MAX_VALUE;
         int minLead = Integer.MAX_VALUE;
         for (Doc b : bids) {
             if (!Boolean.TRUE.equals(b.data().get("complete"))) continue;
-            minTotal = Math.min(minTotal, Data.lng(b.data(), "total"));
+            minTotal = Math.min(minTotal, totals.get(b.number()));
             minLead = Math.min(minLead, (int) Math.max(1, Data.lng(b.data(), "leadTimeDays")));
         }
         Map<String, Doc> scoredResponses = new LinkedHashMap<>();
@@ -243,11 +271,13 @@ public class SourcingService implements ContractPricing, AwardTerms {
             Doc resp = scoredResponses.get(vendor);
             boolean disq = resp != null && Data.bool(resp.data(), "disqualified");
             boolean complete = Boolean.TRUE.equals(b.data().get("complete")) && !disq;
-            long total = Data.lng(b.data(), "total");
+            long total = totals.get(b.number());
             long lead = Data.lng(b.data(), "leadTimeDays");
             long tech = b.data().get("technicalScore") == null ? 0 : Data.lng(b.data(), "technicalScore");
             long ts = tech * 100;
             String source = b.data().get("technicalScore") == null ? "NONE" : "EVALUATOR";
+            Long team = b2 == null ? null : b2.teamScore(rfq, b.number());
+            if (team != null) { tech = team; ts = team * 100; source = "TEAM"; }
             if (resp != null) { ts = Data.lng(resp.data(), "scoreBp"); tech = (ts + 50) / 100; source = "QUESTIONNAIRE"; }
             long ps = complete && total > 0 ? ratio(minTotal, total) : 0;
             long ds = complete ? ratio(minLead, Math.max(1, lead)) : 0;
@@ -327,7 +357,10 @@ public class SourcingService implements ContractPricing, AwardTerms {
         int n = 0;
         for (Map<String, Object> rl : Data.lines(rfq.data())) {
             n++;
-            clines.add(Data.mapOf("lineNo", (long) n, "material", Data.str(rl, "material"), "uom", Data.str(rl, "uom"), "price", prices.get(Data.lng(rl, "lineNo")), "maxQty", rl.get("qty")));
+            Map<String, Object> cl = Data.mapOf("lineNo", (long) n, "material", Data.str(rl, "material"), "uom", Data.str(rl, "uom"), "price", prices.get(Data.lng(rl, "lineNo")), "maxQty", rl.get("qty"));
+            if (Data.str(rl, "material") == null) cl.remove("material");
+            if (Data.str(rl, "description") != null) cl.put("description", Data.str(rl, "description"));
+            clines.add(cl);
         }
         Map<String, Object> cdata = new LinkedHashMap<>();
         cdata.put("companyCode", rfq.companyCode()); cdata.put("vendor", Data.str(bid.data(), "vendor")); cdata.put("currency", Data.str(rfq.data(), "currency"));
@@ -359,10 +392,12 @@ public class SourcingService implements ContractPricing, AwardTerms {
         List<String> errors = new ArrayList<>();
         if (LocalDate.parse(Data.str(d.data(), "validTo")).isBefore(LocalDate.parse(Data.str(d.data(), "validFrom")))) errors.add("Valid until cannot be before valid from.");
         java.util.Set<String> seen = new java.util.HashSet<>();
-        for (Map<String, Object> l : Data.lines(d.data())) if (!seen.add(Data.str(l, "material"))) errors.add("Material " + Data.str(l, "material") + " appears twice in the contract.");
+        for (Map<String, Object> l : Data.lines(d.data())) if (Data.str(l, "material") != null && !seen.add(Data.str(l, "material"))) errors.add("Material " + Data.str(l, "material") + " appears twice in the contract.");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         return d;
     }
+
+    @Override public long valueCap(String contract) { return b2 == null ? 0 : store().find(SrcDocTypes.CONTRACT, contract).map(b2::valueCap).orElse(0L); }
 
     @Override
     public Optional<Contract> contract(String number) {
@@ -405,7 +440,7 @@ public class SourcingService implements ContractPricing, AwardTerms {
         if (!"ACTIVE".equals(c.status())) throw new PlatformException.Invalid("Contract " + contract + " is " + c.status() + ", not ACTIVE.");
         if (!c.vendor().equals(vendor)) throw new PlatformException.Invalid("Contract " + contract + " is with vendor " + c.vendor() + ", not " + vendor + ".");
         if (on.isBefore(c.validFrom()) || on.isAfter(c.validTo())) throw new PlatformException.Invalid("Contract " + contract + " is valid " + c.validFrom() + " to " + c.validTo() + "; not on " + on + ".");
-        return c.lines().stream().filter(l -> l.material().equals(material)).findFirst().map(ContractLine::price)
+        return c.lines().stream().filter(l -> material.equals(l.material())).findFirst().map(ContractLine::price)
                 .orElseThrow(() -> new PlatformException.Invalid("Material " + material + " is not part of contract " + contract + "."));
     }
 

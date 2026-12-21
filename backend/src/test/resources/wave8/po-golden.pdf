@@ -1,0 +1,106 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R ] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 3413 >>
+stream
+BT /F2 15 Tf 40 787 Td (Alphaxine Demo Pvt Ltd) Tj ET
+BT /F1 9 Tf 40 772 Td (Unit 3A, Imagine Tech Park) Tj ET
+BT /F1 9 Tf 40 760.3 Td (Kolkata 700091) Tj ET
+BT /F1 9 Tf 40 748.6 Td (GSTIN: 19AAPFU0939F1ZV) Tj ET
+0.6 w 40 739.9 m 555 739.9 l S
+BT /F2 13 Tf 248.73 718.9 Td (Purchase Order) Tj ET
+BT /F1 9 Tf 40 700.9 Td (Vendor) Tj ET
+BT /F1 9 Tf 40 689.2 Td (Bharat Components Pvt Ltd) Tj ET
+BT /F1 9 Tf 40 677.5 Td (12 Foundry Road) Tj ET
+BT /F1 9 Tf 40 665.8 Td (Howrah IN) Tj ET
+BT /F1 9 Tf 40 654.1 Td (GSTIN/PAN: 19AAPFU0939F1ZV) Tj ET
+BT /F1 9 Tf 297.5 700.9 Td (Order no: PO-0000002) Tj ET
+BT /F1 9 Tf 297.5 689.2 Td (Order date: 2026-11-19) Tj ET
+BT /F1 9 Tf 297.5 677.5 Td (Plant: 1010) Tj ET
+BT /F1 9 Tf 297.5 665.8 Td (Payment terms: 30 days net) Tj ET
+BT /F1 9 Tf 297.5 654.1 Td (Currency: INR) Tj ET
+0.9 g 40 624.35 515 17.05 re f 0 g
+BT /F2 8.5 Tf 43 629.9 Td (#) Tj ET
+BT /F2 8.5 Tf 65 629.9 Td (Description) Tj ET
+BT /F2 8.5 Tf 215 629.9 Td (HSN/SAC) Tj ET
+BT /F2 8.5 Tf 296.83 629.9 Td (Qty) Tj ET
+BT /F2 8.5 Tf 317 629.9 Td (Delivery) Tj ET
+BT /F2 8.5 Tf 385.8 629.9 Td (Unit price) Tj ET
+BT /F2 8.5 Tf 453.21 629.9 Td (Net value) Tj ET
+BT /F2 8.5 Tf 537.35 629.9 Td (Tax) Tj ET
+0.6 w 40 624.35 m 555 624.35 l S
+BT /F1 8.5 Tf 43 612.85 Td (1) Tj ET
+BT /F1 8.5 Tf 65 612.85 Td (MAT00000001 Widget \(test\)) Tj ET
+BT /F1 8.5 Tf 215 612.85 Td (8481) Tj ET
+BT /F1 8.5 Tf 287.85 612.85 Td (10 EA) Tj ET
+BT /F1 8.5 Tf 317 612.85 Td (2026-12-15) Tj ET
+BT /F1 8.5 Tf 399.01 612.85 Td (123.45) Tj ET
+BT /F1 8.5 Tf 457.92 612.85 Td (1,234.50) Tj ET
+BT /F1 8.5 Tf 526.01 612.85 Td (222.12) Tj ET
+0.3 w 40 607.3 m 555 607.3 l S
+BT /F1 8.5 Tf 43 595.8 Td (2) Tj ET
+BT /F1 8.5 Tf 65 595.8 Td (MAT00000002 Spare \(test\)) Tj ET
+BT /F1 8.5 Tf 215 595.8 Td (8481) Tj ET
+BT /F1 8.5 Tf 287.85 595.8 Td (10 EA) Tj ET
+BT /F1 8.5 Tf 317 595.8 Td (2026-12-15) Tj ET
+BT /F1 8.5 Tf 399.01 595.8 Td (123.45) Tj ET
+BT /F1 8.5 Tf 457.92 595.8 Td (1,234.50) Tj ET
+BT /F1 8.5 Tf 526.01 595.8 Td (222.12) Tj ET
+0.3 w 40 590.25 m 555 590.25 l S
+BT /F1 8.5 Tf 43 578.75 Td (3) Tj ET
+BT /F1 8.5 Tf 65 578.75 Td (MAT00000001 Widget \(test\)) Tj ET
+BT /F1 8.5 Tf 215 578.75 Td (8481) Tj ET
+BT /F1 8.5 Tf 287.85 578.75 Td (10 EA) Tj ET
+BT /F1 8.5 Tf 317 578.75 Td (2026-12-15) Tj ET
+BT /F1 8.5 Tf 399.01 578.75 Td (123.45) Tj ET
+BT /F1 8.5 Tf 457.92 578.75 Td (1,234.50) Tj ET
+BT /F1 8.5 Tf 526.01 578.75 Td (222.12) Tj ET
+0.3 w 40 573.2 m 555 573.2 l S
+BT /F1 9.5 Tf 325 555.7 Td (Net value) Tj ET
+BT /F1 9.5 Tf 518.03 555.7 Td (3,703.50) Tj ET
+BT /F1 9.5 Tf 325 540.7 Td (Tax \(as entered\)) Tj ET
+BT /F1 9.5 Tf 525.95 540.7 Td (666.36) Tj ET
+BT /F2 9.5 Tf 325 525.7 Td (Order total \(INR\)) Tj ET
+BT /F2 9.5 Tf 518.03 525.7 Td (4,369.86) Tj ET
+BT /F2 9 Tf 40 505.2 Td (Total in words: Rupees Four Thousand Three Hundred Sixty Nine and Eighty Six Paise Only) Tj ET
+BT /F1 9 Tf 40 489.5 Td (Note: Deliver to gate 2) Tj ET
+BT /F2 9 Tf 40 469.8 Td (Terms and conditions) Tj ET
+BT /F1 8.5 Tf 40 458.6 Td (1. Goods must match the specification.) Tj ET
+BT /F1 8.5 Tf 40 447.55 Td (2. Payment as per the payment terms above.) Tj ET
+BT /F1 9 Tf 305 426 Td (Released by: Approver) Tj ET
+BT /F1 9 Tf 305 414.3 Td (Released at: 2026-11-19 09:30:00 UTC) Tj ET
+0.5 w 355 381.6 m 555 381.6 l S
+BT /F1 9 Tf 442.46 369.6 Td (For Alphaxine Demo Pvt Ltd) Tj ET
+BT /F1 8 Tf 40 36 Td (Demo footer) Tj ET
+BT /F1 8 Tf 514.08 36 Td (Page 1 of 1) Tj ET
+
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000116 00000 n 
+0000000213 00000 n 
+0000000315 00000 n 
+0000000451 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3916
+%%EOF
