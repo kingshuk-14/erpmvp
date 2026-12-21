@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { masterdata } from '../platform/platformApi.js';
 import { useQuery } from '../api.js';
-import { Async, Badge, Card, PageHeader } from '../components/ui.jsx';
+import { Async, Badge, Card, PageHeader, TileGrid } from '../components/ui.jsx';
 import { useAuth } from '../platform/Auth.jsx';
 import { Feedback, Field, useAction } from './common.jsx';
 
@@ -14,6 +14,11 @@ function Partners() {
   const [run, st] = useAction();
   const blank = { kind: 'ORGANISATION', name: '', taxId: '', country: 'IN', email: '', city: '', roles: [] };
   const [f, setF] = useState(blank);
+  const [taxHint, setTaxHint] = useState([]);
+  const checkTax = async () => {
+    if (!f.taxId.trim()) { setTaxHint([]); return; }
+    try { const r = await masterdata.taxIdCheck(f.taxId.trim(), f.country); setTaxHint(r.enabled && !r.ok ? r.problems : []); } catch { setTaxHint([]); }
+  };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const toggleRole = (r) => setF({ ...f, roles: f.roles.includes(r) ? f.roles.filter((x) => x !== r) : [...f.roles, r] });
   const add = async (e) => {
@@ -49,7 +54,8 @@ function Partners() {
             <Field label="Kind"><select value={f.kind} onChange={set('kind')}><option>ORGANISATION</option><option>PERSON</option></select></Field>
             <Field label="Name" className="span2"><input value={f.name} onChange={set('name')} /></Field>
             <Field label="Country (ISO-2)"><input value={f.country} onChange={set('country')} maxLength={2} /></Field>
-            <Field label="Tax ID"><input value={f.taxId} onChange={set('taxId')} /></Field>
+            <Field label="Tax ID"><input value={f.taxId} onChange={set('taxId')} onBlur={checkTax} /></Field>
+            {taxHint.length > 0 && <ul className="span2 muted" role="status" aria-label="GSTIN and PAN check">{taxHint.map((t) => <li key={t}>{t}</li>)}</ul>}
             <Field label="E-mail"><input value={f.email} onChange={set('email')} /></Field>
             <Field label="City"><input value={f.city} onChange={set('city')} /></Field>
             <fieldset className="roles"><legend>Roles</legend>{ROLES.map((r) => <label key={r} className="inline"><input type="checkbox" checked={f.roles.includes(r)} onChange={() => toggleRole(r)} />{r}</label>)}</fieldset>
@@ -81,16 +87,16 @@ function Reference() {
   const cur = useQuery(() => (can('masterdata.currency.read') ? masterdata.currencies() : Promise.resolve([])), []);
   const uom = useQuery(() => (can('masterdata.uom.read') ? masterdata.uoms() : Promise.resolve([])), []);
   return (
-    <div className="grid2">
-      <Card title="Currencies"><Async q={cur}>{(rows) => (
+    <TileGrid kind="chart">
+      <Card span={2} title="Currencies"><Async q={cur}>{(rows) => (
         <table className="tbl compact"><thead><tr><th>Code</th><th>Name</th><th>Minor units</th></tr></thead>
           <tbody>{rows.map((c) => <tr key={c.code}><td className="mono">{c.code}</td><td>{c.name}</td><td>{c.minorUnits}</td></tr>)}</tbody></table>
       )}</Async></Card>
-      <Card title="Units of measure"><Async q={uom}>{(rows) => (
+      <Card span={2} title="Units of measure"><Async q={uom}>{(rows) => (
         <table className="tbl compact"><thead><tr><th>Code</th><th>Name</th><th>Dimension</th></tr></thead>
           <tbody>{rows.map((u) => <tr key={u.code}><td className="mono">{u.code}</td><td>{u.name}</td><td>{u.dimension}</td></tr>)}</tbody></table>
       )}</Async></Card>
-    </div>
+    </TileGrid>
   );
 }
 

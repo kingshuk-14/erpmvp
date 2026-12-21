@@ -40,6 +40,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class WipService {
     public static final String BANNER = "NOT POSTED. This report and the journal template are information for the CA. Nothing was posted to the general ledger and nothing will be: review the figures, adjust, and post the journal yourself in Finance.";
+    /** A-763 (CA, 2026-12-08): the report and the journal footer must say so. */
+    public static final String APPROXIMATION = "Billing is applied by value to the oldest work first. This is an approximation: the system has no link from hours or costs to billing documents.";
     private static final Set<String> REVENUE_KINDS_EXCLUDED = Set.of("ADVANCE", "RETENTION");
     private final RecordStores stores;
     private final LabourHoursApi hours;
@@ -47,9 +49,20 @@ public class WipService {
     private final ProjectBillingApi billing;
     private final ConfigApi config;
 
+    private ProjectAccess access;
+
     public WipService(RecordStores stores, LabourHoursApi hours, LabourCostService labour, ProjectBillingApi billing, ConfigApi config) {
         this.stores = stores; this.hours = hours; this.labour = labour; this.billing = billing; this.config = config;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public WipService(RecordStores stores, LabourHoursApi hours, LabourCostService labour, ProjectBillingApi billing, ConfigApi config, ProjectAccess access) {
+        this(stores, hours, labour, billing, config);
+        this.access = access;
+    }
+
+    /** Wires the project access rule (tests; Spring uses the constructor). */
+    public void restrictBy(ProjectAccess access) { this.access = access; }
 
     private RecordStore store() { return stores.of("ps"); }
 
@@ -127,6 +140,7 @@ public class WipService {
         List<String> warnings = new ArrayList<>();
         for (Doc prj : store().list(RecordStore.Query.of(PsDocTypes.PROJECT).company(company).limit(50_000))) {
             if ("CANCELLED".equals(prj.status()) || (project != null && !project.isBlank() && !project.equals(prj.number()))) continue;
+            if (access != null && !access.visible(prj, by)) continue;   // PS-053: a project the person may not see is not in their report (with ps.access.by_project off every project is visible)
             Map<String, Object> p = project(prj, from, to);
             projects.add(p);
             Map<String, Object> r = (Map<String, Object>) p.get("reconciliation");
@@ -143,7 +157,7 @@ public class WipService {
         }
         return Data.mapOf("banner", BANNER, "posts", false, "company", company, "from", from.toString(), "to", to.toString(), "projects", projects, "totals", byCurrency, "warnings", warnings,
                 "accountKeys", Data.mapOf("unbilledRevenue", config.string(PsModuleConfig.Keys.WIP_UNBILLED_KEY, null), "projectRevenue", config.string(PsModuleConfig.Keys.WIP_REVENUE_KEY, null)),
-                "note", "Work done = approved hours at the bill rate of the grade on the work date + posted project costs at cost (no mark-up). Billed is applied to the oldest work first. Billed revenue = stage and variation invoices at gross (advance and retention release excluded).");
+                "note", "Work done = approved hours at the bill rate of the grade on the work date + posted project costs at cost (no mark-up). Billed revenue = stage and variation invoices at gross (advance and retention release excluded). " + APPROXIMATION);
     }
 
     private static String q(String s) {
@@ -172,21 +186,36 @@ public class WipService {
         sb.append("Journal template - NOT POSTED,").append(q(BANNER)).append('\n');
         sb.append("Company,").append(q(company)).append('\n').append("Period,").append(from).append(',').append(to).append('\n').append("Currency,").append(q(cur)).append('\n');
         sb.append("Amounts,minor units of the currency (for example paise)\n\n");
-        sb.append("Line,Account key,Debit or credit,Project,Debit,Credit,Text\n");
+        sb.append("Line,Account key,Debit or credit,Project,Debit,Credit,Text,Reversal\n");
+        // A-763: each month reverses the prior month's journal, otherwise the balance compounds. The reversal lines (flag Y) swap the sides of the prior month-end unbilled revenue and are dated the first day of this period.
+        LocalDate priorTo = from.minusDays(1), priorFrom = from.minusMonths(1);
+        Map<String, Object> priorRep = report(company, priorFrom, priorTo, project, by);
+        long reversal = 0; int rline = 0;
+        for (Map<String, Object> p : (List<Map<String, Object>>) (List<?>) priorRep.get("projects")) {
+            if (!cur.equals(p.get("currency"))) continue;
+            long u = Data.lng((Map<String, Object>) p.get("reconciliation"), "unbilledAtPeriodEnd");
+            if (u <= 0) continue;
+            String text = "Reversal of the unbilled revenue journal of " + priorTo + " " + p.get("project") + " (post dated " + from + ")";
+            sb.append('R').append(++rline).append(',').append(q(cr)).append(",Dr,").append(q(String.valueOf(p.get("project")))).append(',').append(u).append(",,").append(q(text)).append(",Y\n");
+            sb.append('R').append(++rline).append(',').append(q(dr)).append(",Cr,").append(q(String.valueOf(p.get("project")))).append(",,").append(u).append(',').append(q(text)).append(",Y\n");
+            reversal += u;
+        }
+        sb.append("Reversal total (prior month),,,,").append(reversal).append(',').append(reversal).append(",,Y\n");
         long total = 0; int line = 0, projectsIncluded = 0;
         for (Map<String, Object> p : (List<Map<String, Object>>) (List<?>) rep.get("projects")) {
             if (!cur.equals(p.get("currency"))) continue;
             long u = Data.lng((Map<String, Object>) p.get("reconciliation"), "unbilledAtPeriodEnd");
             if (u <= 0) continue;
             String text = "Unbilled revenue at " + to + " " + p.get("project");
-            sb.append(++line).append(',').append(q(dr)).append(",Dr,").append(q(String.valueOf(p.get("project")))).append(',').append(u).append(",,").append(q(text)).append('\n');
-            sb.append(++line).append(',').append(q(cr)).append(",Cr,").append(q(String.valueOf(p.get("project")))).append(",,").append(u).append(',').append(q(text)).append('\n');
+            sb.append(++line).append(',').append(q(dr)).append(",Dr,").append(q(String.valueOf(p.get("project")))).append(',').append(u).append(",,").append(q(text)).append(",N\n");
+            sb.append(++line).append(',').append(q(cr)).append(",Cr,").append(q(String.valueOf(p.get("project")))).append(",,").append(u).append(',').append(q(text)).append(",N\n");
             total += u; projectsIncluded++;
         }
-        sb.append("Total,,,,").append(total).append(',').append(total).append(",\n\n");
+        sb.append("Total,,,,").append(total).append(',').append(total).append(",,N\n\n");
+        sb.append("Basis,").append(q(APPROXIMATION)).append('\n');
         sb.append("Sign-off (to be completed by hand; the system does not post this journal)\n");
         sb.append("Prepared from report,Unbilled revenue and WIP ").append(from).append(" to ").append(to).append('\n');
-        sb.append("Reviewed by (CA),\nMembership number,\nSignature,\nDate,\nFinance journal number when posted,\nReversal planned for,\n");
-        return Data.mapOf("filename", "wip-journal-" + company + "-" + to + ".csv", "mediaType", "text/csv", "content", sb.toString(), "total", total, "currency", cur, "projects", projectsIncluded, "posts", false, "banner", BANNER);
+        sb.append("Reviewed by (CA),\nMembership number,\nSignature,\nDate,\nFinance journal number when posted,\nReversal planned for,").append(to.plusDays(1)).append(" (this journal is reversed by the next month's template)\n");
+        return Data.mapOf("filename", "wip-journal-" + company + "-" + to + ".csv", "mediaType", "text/csv", "content", sb.toString(), "total", total, "reversalTotal", reversal, "reversalOf", priorTo.toString(), "basis", APPROXIMATION, "currency", cur, "projects", projectsIncluded, "posts", false, "banner", BANNER);
     }
 }

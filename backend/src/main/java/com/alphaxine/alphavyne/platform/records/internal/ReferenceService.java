@@ -8,6 +8,8 @@ import com.alphaxine.alphavyne.platform.records.api.DocTypeProvider;
 import com.alphaxine.alphavyne.platform.common.records.RecordStore;
 import com.alphaxine.alphavyne.platform.common.records.RecordStores;
 import com.alphaxine.alphavyne.platform.records.api.RefKind;
+import com.alphaxine.alphavyne.platform.records.api.RefValidator;
+import com.alphaxine.alphavyne.platform.records.api.ReferenceApi;
 import com.alphaxine.alphavyne.platform.security.Principal;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,21 +24,55 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Admin Console reference data: the configuration records each module declares through its {@link RefKind}s. */
 @Service
-public class ReferenceService {
+public class ReferenceService implements ReferenceApi {
     static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_\\-]{0,19}");
     private final List<DocTypeProvider> providers;
     private final RecordStores stores;
     private final DocEngineImpl engine;
     private final AuditLog audit;
     private final Clock clock;
+    private final List<RefValidator> validators;
 
-    public ReferenceService(List<DocTypeProvider> providers, RecordStores stores, DocEngineImpl engine, AuditLog audit, Clock clock) {
+    public ReferenceService(List<DocTypeProvider> providers, RecordStores stores, DocEngineImpl engine, AuditLog audit, Clock clock) { this(providers, stores, engine, audit, clock, List.of()); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReferenceService(List<DocTypeProvider> providers, RecordStores stores, DocEngineImpl engine, AuditLog audit, Clock clock, List<RefValidator> validators) {
+        this.validators = validators == null ? List.of() : validators;
         this.providers = providers;
         this.stores = stores;
         this.engine = engine;
         this.audit = audit;
         this.clock = clock;
     }
+
+    @Override
+    public java.util.Optional<Doc> find(String module, String kind, String code) { return store(kind(module, kind)).find(kind(module, kind).storeKind(), code); }
+
+    private List<String> runValidators(RefKind k, String code, Map<String, Object> data, Map<String, Object> previous, boolean creating, boolean active, Principal by, String source) {
+        List<String> out = new ArrayList<>();
+        for (RefValidator v : validators) if (v.module().equals(k.module()) && v.kind().equals(k.kind())) out.addAll(v.validate(new RefValidator.Ctx(code, data, previous, creating, active, by, source)));
+        return out;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> check(String module, String kind, String code, Map<String, Object> fields, boolean creating, Principal by, String source) {
+        RefKind k = kind(module, kind);
+        List<String> errors = new ArrayList<>();
+        String c = code == null ? "" : code.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!CODE.matcher(c).matches()) errors.add("Code must be 1-20 characters: A-Z, 0-9, _ and -.");
+        Map<String, Object> data = engine.cleanFields(module, k.fields(), fields, errors);
+        if (errors.isEmpty()) errors.addAll(runValidators(k, c, data, creating ? null : find(module, kind, c).map(Doc::data).orElse(null), creating, true, by, source));
+        return errors;
+    }
+
+    @Override
+    @Transactional
+    public Doc create(String module, String kind, String code, Map<String, Object> fields, boolean active, Principal by, String source) { return create(module, kind, new Change(code, active, fields), by, source); }
+
+    @Override
+    @Transactional
+    public Doc update(String module, String kind, String code, Map<String, Object> fields, Boolean active, Principal by, String source) { return update(module, kind, code, new Change(code, active, fields), by, source); }
 
     public List<RefKind> kinds() {
         List<RefKind> out = new ArrayList<>();
@@ -72,23 +108,30 @@ public class ReferenceService {
     public record Change(String code, Boolean active, Map<String, Object> fields) {}
 
     @Transactional
-    public Doc create(String module, String kind, Change c, Principal by) {
+    public Doc create(String module, String kind, Change c, Principal by) { return create(module, kind, c, by, null); }
+
+    @Transactional
+    public Doc create(String module, String kind, Change c, Principal by, String source) {
         RefKind k = kind(module, kind);
         need(by, k);
         List<String> errors = new ArrayList<>();
         String code = c.code() == null ? "" : c.code().trim().toUpperCase(java.util.Locale.ROOT);
         if (!CODE.matcher(code).matches()) errors.add("Code must be 1-20 characters: A-Z, 0-9, _ and -.");
         Map<String, Object> data = engine.cleanFields(module, k.fields(), c.fields(), errors);
+        if (errors.isEmpty()) errors.addAll(runValidators(k, code, data, null, true, c.active() == null || c.active(), by, source));
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Instant at = Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
         Doc d = store(k).insert(new Doc(0, k.storeKind(), code, null, c.active() == null || c.active() ? "ACTIVE" : "INACTIVE", null, null, null, 0, data,
                 by.username(), at, by.username(), at, 0));
-        audit.record(AuditEvent.of(by.username(), module, "REFERENCE_CREATED", k.storeKind(), code).withAfter(snap(d)));
+        audit.record(AuditEvent.of(by.username(), module, "REFERENCE_CREATED", k.storeKind(), code).withAfter(snap(d)).withDetail(source));
         return d;
     }
 
     @Transactional
-    public Doc update(String module, String kind, String code, Change c, Principal by) {
+    public Doc update(String module, String kind, String code, Change c, Principal by) { return update(module, kind, code, c, by, null); }
+
+    @Transactional
+    public Doc update(String module, String kind, String code, Change c, Principal by, String source) {
         RefKind k = kind(module, kind);
         need(by, k);
         Doc cur = store(k).findForUpdate(k.storeKind(), code).orElseThrow(() -> new PlatformException.NotFound(k.label() + " " + code + " not found."));
@@ -96,11 +139,13 @@ public class ReferenceService {
         Map<String, Object> data = c.fields() == null ? cur.data() : engine.cleanFields(module, k.fields(), c.fields(), errors);
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         String status = c.active() == null ? cur.status() : c.active() ? "ACTIVE" : "INACTIVE";
+        if (errors.isEmpty()) errors.addAll(runValidators(k, cur.number(), data, cur.data(), false, "ACTIVE".equals(status), by, source));
+        if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Doc n = new Doc(cur.id(), cur.kind(), cur.number(), null, status, null, null, null, 0, data, cur.createdBy(), cur.createdAt(), by.username(),
                 Instant.now(clock).truncatedTo(ChronoUnit.MICROS), cur.version());
         if (!store(k).update(n)) throw new PlatformException.Conflict("Changed by someone else; reload and retry.");
         Doc saved = store(k).find(k.storeKind(), code).orElseThrow();
-        audit.record(AuditEvent.of(by.username(), module, "REFERENCE_UPDATED", k.storeKind(), code).withBefore(snap(cur)).withAfter(snap(saved)));
+        audit.record(AuditEvent.of(by.username(), module, "REFERENCE_UPDATED", k.storeKind(), code).withBefore(snap(cur)).withAfter(snap(saved)).withDetail(source));
         return saved;
     }
 

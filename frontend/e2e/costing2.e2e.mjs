@@ -1,6 +1,6 @@
 // Browser end-to-end of Controlling structure and depth (wave 5): hierarchies with roll-up, distribution cycles, activity-based costing, costing run, forecast versions, CSV and top-down planning, profit-centre variance and trend.
 //   BASE=http://127.0.0.1:18115 node costing2.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
-// (earlier description follows) Browser end-to-end of Controlling screens: profitability analysis with heat-map (CO-004), internal orders with settlement (CO-002), driver-based plan, rolling forecast and variance dashboard (CO-005, CO-008) (demo data). Run against the dev harness (restart it first):
+// (earlier description follows) Browser end-to-end of Controlling screens: profitability analysis with heat-map (CO-004), internal orders with settlement (CO-002), driver-based plan, rolling forecast and variance dashboard (CO-005, CO-008) (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node costing.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';

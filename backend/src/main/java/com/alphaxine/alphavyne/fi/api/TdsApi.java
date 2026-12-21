@@ -34,9 +34,15 @@ public interface TdsApi {
      * @param reason why not applicable or refused (empty when applicable)
      * @param sectionRef the code's section reference text, opaque
      * @param warnings for example an expired certificate that fell back to the standard rate
+     * @param noPanHigherRate true when the payee has no valid PAN on the vendor master and the higher rate of fi.tds.higher_rate_no_pan_bp was used (payable side, A-720): the payment goes ahead and Finance gets an exception to chase the PAN
      */
     record TdsComputation(boolean applicable, boolean refused, String reason, String code, String sectionRef, String taxYear, long baseMinor, int rateBp, long deductedMinor,
-                          boolean thresholdCrossedOnThisPayment, String certificate, long certificateCoveredMinor, List<String> warnings, List<LineResult> lines) {}
+                          boolean thresholdCrossedOnThisPayment, String certificate, long certificateCoveredMinor, List<String> warnings, List<LineResult> lines, boolean noPanHigherRate) {
+        public TdsComputation(boolean applicable, boolean refused, String reason, String code, String sectionRef, String taxYear, long baseMinor, int rateBp, long deductedMinor,
+                              boolean thresholdCrossedOnThisPayment, String certificate, long certificateCoveredMinor, List<String> warnings, List<LineResult> lines) {
+            this(applicable, refused, reason, code, sectionRef, taxYear, baseMinor, rateBp, deductedMinor, thresholdCrossedOnThisPayment, certificate, certificateCoveredMinor, warnings, lines, false);
+        }
+    }
 
     /** A counter row: payments so far in the tax year, what was deducted, the threshold of the code and what is left before it applies. */
     record TdsPosition(String companyCode, String party, String direction, String code, String taxYear, long ytdBaseMinor, long ytdDeductedMinor, long certificateBaseMinor,

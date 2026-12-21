@@ -9,7 +9,7 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 @org.springframework.stereotype.Component
 public final class PublicAwareBearerTokenResolver implements BearerTokenResolver {
     static final Set<String> PUBLIC_PATHS = Set.of("/api/auth/login", "/api/auth/mode", "/api/auth/mfa/verify",
-            "/api/auth/mfa/enrol", "/api/auth/mfa/enrol/confirm");
+            "/api/auth/mfa/enrol", "/api/auth/mfa/enrol/confirm", "/api/auth/service-token");
     private final DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
 
     @Override

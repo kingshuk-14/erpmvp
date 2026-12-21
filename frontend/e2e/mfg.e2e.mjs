@@ -1,4 +1,4 @@
-// Browser end-to-end of plan-to-produce: product master (BOM, routing), standard cost, quality plan, MRP, production order through settlement, inspection lots, NCR and the controlling reports. Run against the dev harness (restart it first):
+// Browser end-to-end of plan-to-produce: product master (BOM, routing), standard cost, quality plan, MRP, production order through settlement, inspection lots, NCR and the controlling reports. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node mfg.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -187,7 +187,7 @@ await step('production planner: MRP proposes one lot of 10 pumps; the planned or
   PRD = await num(/Production order/);
   const comp = await text(page.getByRole('table', { name: 'Components' }));
   expect(comp.includes(RM1) && comp.includes(RM2) && comp.includes('20') , comp);
-  expect((await text(page.getByRole('table', { name: 'Operations' }))).includes('Assemble'));
+  expect((await text(page.getByRole('table', { name: 'Operations', exact: true }))).includes('Assemble'));
   await page.screenshot({ path: `${SHOTS}/60-prodorder.png` });
 });
 
@@ -211,8 +211,8 @@ await step('production planner: release, issue the components, issue two more se
   await page.getByText(/Issued value 260\.00/).waitFor();
   await runParam('Confirm an operation', async (f) => { await f.getByLabel(/Operation number/).fill('10'); await f.getByLabel(/Minutes worked/).fill('48'); });
   await page.getByText(/Confirm an operation: done\./).waitFor();
-  await page.getByRole('table', { name: 'Operations' }).getByText('480.00').waitFor();
-  const t = await text(page.getByRole('table', { name: 'Operations' }));
+  await page.getByRole('table', { name: 'Operations', exact: true }).getByText('480.00').waitFor();
+  const t = await text(page.getByRole('table', { name: 'Operations', exact: true }));
   expect(t.includes('48'), t);
 });
 

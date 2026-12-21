@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
+import { Tile } from '../../components/Tile.jsx';
 import { BASES, docs } from '../../docs/docApi.js';
 import { applyLocal, clientRef, enqueue, flush, queue, readCache, writeCache } from './offlineQueue.js';
 
@@ -31,11 +32,11 @@ function useSync(onSynced) {
 
 function Banner({ s }) {
   return (
-    <div role="status" aria-label="Sync status" className="card" style={{ padding: '.5rem .75rem', margin: '.5rem 0', background: s.online ? '#eef6ee' : '#fdf1e3' }}>
+    <Tile dense role="status" aria-label="Sync status" fill={s.online ? 'success' : 'warning'}>
       <strong>{s.online ? 'Online' : 'Offline'}</strong>
       {s.waiting > 0 ? <> - {s.waiting} change(s) waiting to be sent. {s.online && <button className="btn" onClick={s.sync}>Sync now</button>}</> : <> - all changes sent.</>}
       {s.notes.map((n) => <div key={n} role="alert">Refused by the server: {n}</div>)}
-    </div>
+    </Tile>
   );
 }
 
@@ -61,10 +62,10 @@ function List() {
       {rows.length === 0 ? <p>No released orders.</p> : (
         <ul aria-label="Released orders" style={{ listStyle: 'none', padding: 0 }}>
           {rows.map((o) => (
-            <li key={o.number} className="card" style={{ padding: '.75rem', margin: '.5rem 0' }}>
+            <Tile as="li" dense key={o.number}>
               <Link to={`/m/${o.number}`} style={{ fontWeight: 600 }}>{o.number}</Link> - {o.data.description}<br />
               <span className="muted">{o.data.equipment} - planned {o.data.plannedDate}</span>
-            </li>
+            </Tile>
           ))}
         </ul>
       )}

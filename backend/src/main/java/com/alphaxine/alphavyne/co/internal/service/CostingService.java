@@ -35,7 +35,13 @@ public class CostingService implements CostingApi {
     private final StockApi stock;
     private final Clock clock;
 
-    public CostingService(RecordStores stores, NumberingApi numbering, OrgDirectory org, PlmApi plm, StockApi stock, Clock clock) {
+    private final CoControlService controls;
+
+    public CostingService(RecordStores stores, NumberingApi numbering, OrgDirectory org, PlmApi plm, StockApi stock, Clock clock) { this(stores, numbering, org, plm, stock, clock, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CostingService(RecordStores stores, NumberingApi numbering, OrgDirectory org, PlmApi plm, StockApi stock, Clock clock, CoControlService controls) {
+        this.controls = controls;
         this.stores = stores;
         this.numbering = numbering;
         this.org = org;
@@ -63,11 +69,13 @@ public class CostingService implements CostingApi {
     }
 
     private Doc insertActual(String costCentre, String company, LocalDate date, String costElement, long amount, String currency, String source, String description, String actor, String number, Map<String, Object> extra) {
+        if (controls != null) controls.guardPeriod(company, date, "ACTUAL");
         Map<String, Object> m = new LinkedHashMap<>();
         if (extra != null) m.putAll(extra);
         m.put("costCentre", costCentre); m.put("companyCode", company); m.put("postingDate", date.toString()); m.put("costElement", costElement); m.put("amount", amount); m.put("currency", currency);
         m.put("source", source); if (description != null) m.put("description", description);
         assignment(costCentre).ifPresent(a -> { if (Data.str(a.data(), "profitCentre") != null) m.put("profitCentre", Data.str(a.data(), "profitCentre")); });
+        if (controls != null) { String pc = controls.profitCentre(costCentre, Data.str(m, "internalOrder"), date, Data.str(m, "profitCentre")); if (pc != null) m.put("profitCentre", pc); }
         Instant at = Instant.now(clock);
         return store().insert(new Doc(0, CoDocTypes.ACTUAL, number != null ? number : numbering.next("CO_" + CoDocTypes.ACTUAL, "*", 0), company, "POSTED", null, date, currency, amount, m, actor, at, actor, at, 0));
     }
@@ -78,8 +86,10 @@ public class CostingService implements CostingApi {
         if (assignment(cc).isEmpty()) throw new PlatformException.Invalid("Cost centre " + cc + " has no assignment (profit centre, activity price) under Admin Console, Module configuration, Cost-centre assignment.");
         if (!org.companyCurrency(d.companyCode()).map(c -> c.equals(d.currency())).orElse(true)) throw new PlatformException.Invalid("Cost-centre actuals are in the company currency.");
         if (Data.lng(d.data(), "amount") == 0) throw new PlatformException.Invalid("The amount must not be zero.");
+        if (controls != null && creating) { controls.guardDirect(cc, d.docDate(), Data.str(d.data(), "costElement")); controls.guardPeriod(d.companyCode(), d.docDate(), "ACTUAL"); }
         Map<String, Object> m = new LinkedHashMap<>(d.data());
         assignment(cc).ifPresent(a -> { if (Data.str(a.data(), "profitCentre") != null) m.put("profitCentre", Data.str(a.data(), "profitCentre")); });
+        if (controls != null && creating) { String pc = controls.profitCentre(cc, Data.str(m, "internalOrder"), d.docDate(), Data.str(m, "profitCentre")); if (pc != null) m.put("profitCentre", pc); }
         m.put("source", "manual");
         return d.withData(m);
     }
@@ -88,6 +98,7 @@ public class CostingService implements CostingApi {
     public void record(Actual a, String actor) {
         if (a.amount() == 0) return;
         if (assignment(a.costCentre()).isEmpty()) throw new PlatformException.Invalid("Cost centre " + a.costCentre() + " has no assignment in Controlling (Admin Console, Module configuration, Cost-centre assignment).");
+        if (controls != null) controls.guardDirect(a.costCentre(), a.date(), a.costElement());
         insertActual(a.costCentre(), a.companyCode(), a.date(), a.costElement(), a.amount(), a.currency(), a.source(), a.description(), actor, null);
     }
 
@@ -132,6 +143,18 @@ public class CostingService implements CostingApi {
         return balance;
     }
 
+    /** The checks a reposting applies to both of its sides (the cost element and cost centre masters, when those switches are on). */
+    void guardRepost(String fromCc, String toCc, LocalDate date, String fromElement, String toElement) {
+        if (controls == null) return;
+        controls.guardDirect(fromCc, date, fromElement);
+        controls.guardDirect(toCc, date, toElement);
+    }
+
+    void reverseOne(String number, String actor) {
+        Doc a = store().find(CoDocTypes.ACTUAL, number).orElseThrow();
+        store().update(new Doc(a.id(), a.kind(), a.number(), a.companyCode(), "REVERSED", a.partnerId(), a.docDate(), a.currency(), a.amount(), a.data(), a.createdBy(), a.createdAt(), actor, Instant.now(clock), a.version()));
+    }
+
     public Doc reverseActual(Doc d, Map<String, Object> params) { return d.put("reversalReason", Data.str(params, "reason")); }
 
     // ---- allocation ------------------------------------------------------------------------------------------------------------------------
@@ -153,11 +176,25 @@ public class CostingService implements CostingApi {
             String r = Data.str(l, "receiverCostCentre");
             if (r.equals(sender)) errors.add("Line " + i + ": the sender cannot receive its own costs.");
             if (!seen.add(r)) errors.add("Line " + i + ": receiver " + r + " appears twice.");
-            if (Data.lng(l, "weight") <= 0) errors.add("Line " + i + ": the share must be positive.");
+            String basis = Data.str(d.data(), "basis") == null ? "WEIGHT" : Data.str(d.data(), "basis");
+            if (("WEIGHT".equals(basis) || "PERCENT".equals(basis)) && Data.lng(l, "weight") <= 0) errors.add("Line " + i + ": the share must be positive.");
+            if ("FIXED".equals(basis) && Data.lng(l, "fixedAmount") <= 0) errors.add("Line " + i + ": the fixed amount must be positive.");
             if (!org.costCentreExists(r)) errors.add("Line " + i + ": cost centre " + r + " does not exist.");
             weights += Data.lng(l, "weight");
         }
         if (!org.costCentreExists(sender)) errors.add("Sender cost centre " + sender + " does not exist.");
+        String basis = Data.str(d.data(), "basis") == null ? "WEIGHT" : Data.str(d.data(), "basis");
+        if ("PERCENT".equals(basis) && weights != 10_000) errors.add("The shares add up to " + weights + " basis points; they must add up to 10000.");
+        if ("STAT_KEY".equals(basis) && Data.str(d.data(), "statKey") == null) errors.add("Basis STAT_KEY needs a statistical key figure.");
+        if (Data.str(d.data(), "additionalSenders") != null) for (String s2 : Data.str(d.data(), "additionalSenders").split(",")) {
+            String x = s2.trim();
+            if (x.isEmpty()) continue;
+            if (x.equals(sender)) errors.add("Sender " + x + " is listed twice.");
+            if (!org.costCentreExists(x)) errors.add("Sender cost centre " + x + " does not exist.");
+            if (seen.contains(x)) errors.add("Cost centre " + x + " is both a sender and a receiver.");
+        }
+        if ("REPOSTING".equals(Data.str(d.data(), "method")) && (Data.str(d.data(), "elementFrom") == null || Data.str(d.data(), "elementTo") == null)) errors.add("A reposting cycle moves a chosen range of cost elements: give both the first and the last cost element.");
+        if (Data.str(d.data(), "elementFrom") != null && Data.str(d.data(), "elementTo") != null && Data.str(d.data(), "elementFrom").compareTo(Data.str(d.data(), "elementTo")) > 0) errors.add("The cost element range is reversed.");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         return d.put("totalWeight", weights);
     }
@@ -318,6 +355,32 @@ public class CostingService implements CostingApi {
             results.add(Data.mapOf("material", material, "status", release ? "RELEASED" : "CALCULATED", "estimate", number, "totalUnit", calc.amount()));
         }
         Map<String, Object> m = new LinkedHashMap<>(run.data()); m.put("results", results); m.put("costed", (long) ok); m.put("failed", (long) failed);
+        return run.withData(m);
+    }
+
+    /**
+     * CO-034: release, as a step of its own and by a person, the estimates a costing run calculated but did not release (run released = NO). Every estimate of the run that is still CALCULATED becomes the standard of its product
+     * (the previous standard becomes obsolete), exactly as releasing it one by one; one that is no longer CALCULATED (released by hand, obsolete) is skipped and reported. A second call finds nothing left to release.
+     */
+    @SuppressWarnings("unchecked")
+    public Doc releaseRunEstimates(Doc run, String actor) {
+        List<Object> results = run.data().get("results") instanceof List<?> l ? new ArrayList<>(l) : new ArrayList<>();
+        long released = 0, skipped = 0;
+        List<Object> out = new ArrayList<>();
+        for (Object o : results) {
+            Map<String, Object> r = new LinkedHashMap<>((Map<String, Object>) o);
+            if ("CALCULATED".equals(r.get("status")) && r.get("estimate") != null) {
+                Doc est = store().find(CoDocTypes.ESTIMATE, String.valueOf(r.get("estimate"))).orElse(null);
+                if (est != null && "CALCULATED".equals(est.status())) {
+                    releaseEstimate(est, actor);
+                    store().update(new Doc(est.id(), est.kind(), est.number(), est.companyCode(), "RELEASED", est.partnerId(), est.docDate(), est.currency(), est.amount(), est.data(), est.createdBy(), est.createdAt(), actor, Instant.now(clock), est.version()));
+                    r.put("status", "RELEASED"); released++;
+                } else { r.put("note", "not released here: the estimate is " + (est == null ? "missing" : est.status())); skipped++; }
+            }
+            out.add(r);
+        }
+        if (released == 0 && skipped == 0) throw new PlatformException.Invalid("This costing run has no calculated estimate left to release.");
+        Map<String, Object> m = new LinkedHashMap<>(run.data()); m.put("results", out); m.put("releasedLater", Data.lng(run.data(), "releasedLater") + released); m.put("releasedBy", actor);
         return run.withData(m);
     }
 

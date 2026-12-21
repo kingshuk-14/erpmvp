@@ -59,7 +59,27 @@ public class AssetService {
         return "NEXT_MONTH".equals(policy) ? m.plusMonths(1) : m;
     }
 
-    Doc assetClass(String code) { return store().find("ref." + FiDocTypes.ASSET_CLASS, code).orElseThrow(() -> new PlatformException.Invalid("Asset class " + code + " does not exist.")); }
+    public String depreciationStartPolicy() { return config.string(FiConfigKeys.DEPRECIATION_START, "*"); }
+
+    /** The sign-off of an asset-class row is complete only with name, membership number and date (A-13); nobody's name is ever written here by the product. */
+    public static boolean signedOff(Doc cls) {
+        return Data.str(cls.data(), "signOffName") != null && Data.str(cls.data(), "signOffMembership") != null && Data.str(cls.data(), "signOffDate") != null;
+    }
+
+    /** The class row for use (depreciation run, ASSET_OPENING importer): refused while unsigned unless fi.asset.allow_unsigned_rates is true, and outside its effective dates. */
+    public Doc classForUse(String code, LocalDate on) {
+        Doc c = assetClass(code);
+        if (!"ACTIVE".equals(c.status())) throw new PlatformException.Invalid("Asset class " + code + " is switched off.");
+        if (!signedOff(c) && !config.bool(FiConfigKeys.ALLOW_UNSIGNED_RATES, "*"))
+            throw new PlatformException.Conflict("The depreciation rate table is not signed off: asset class " + code + " has no sign-off name, membership number and date. The CA signs the table (approval A-13); "
+                    + FiConfigKeys.ALLOW_UNSIGNED_RATES + " stays false outside dev and demo.");
+        String from = Data.str(c.data(), "effectiveFrom"), to = Data.str(c.data(), "effectiveTo");
+        if (on != null && ((from != null && on.isBefore(LocalDate.parse(from))) || (to != null && on.isAfter(LocalDate.parse(to)))))
+            throw new PlatformException.Conflict("The rates of asset class " + code + " are not in force on " + on + " (effective " + from + " to " + (to == null ? "open" : to) + ").");
+        return c;
+    }
+
+    public Doc assetClass(String code) { return store().find("ref." + FiDocTypes.ASSET_CLASS, code).orElseThrow(() -> new PlatformException.Invalid("Asset class " + code + " does not exist.")); }
 
     private static long gross(Doc a) { return Data.lng(a.data(), "acquisitionCost") + Data.lng(a.data(), "revalAdj"); }
 
@@ -125,6 +145,9 @@ public class AssetService {
         Map<String, Object> d = new LinkedHashMap<>(a.data());
         d.put("revalAdj", Data.lng(a.data(), "revalAdj") + delta);
         d.put("lastRevaluationDoc", r.documentId());
+        List<Object> log = a.data().get("revalLog") instanceof List<?> l ? new ArrayList<>(l) : new ArrayList<>();   // FI-114: dated history for the movement schedule
+        log.add(Data.mapOf("date", date.toString(), "delta", delta));
+        d.put("revalLog", log);
         return a.withData(d);
     }
 
@@ -202,6 +225,7 @@ public class AssetService {
         }
         Map<String, Doc> updated = new LinkedHashMap<>();
         List<RunLine> lines = plan(company, period, updated);
+        for (String cls : lines.stream().map(RunLine::assetClass).distinct().toList()) classForUse(cls, period.atEndOfMonth());   // the table must be signed (A-13)
         Map<String, Long> byClass = new LinkedHashMap<>();
         long total = 0;
         for (RunLine l : lines) { byClass.merge(l.assetClass(), l.book1(), Long::sum); total += l.book1(); }

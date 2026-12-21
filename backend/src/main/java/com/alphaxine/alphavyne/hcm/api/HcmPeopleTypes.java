@@ -38,12 +38,12 @@ final class HcmPeopleTypes {
     static List<DocType> docTypes() {
         DocType position = base(POSITION, "Position", "POS").statuses("ACTIVE", "CLOSED").initial("ACTIVE").editable("ACTIVE").company("companyCode")
                 .field(text("title", "Position title", true)).field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(text("costCentre", "Cost centre (organisation unit code)", true))
-                .field(num("headcount", "Approved headcount (positions to fill)", true)).field(Field.doc("reportsTo", "Reports to position", false, POSITION)).field(text("jobFamily", "Job family", false)).field(bool("critical", "Critical position (succession planning focus)"))
+                .field(num("headcount", "Approved headcount (positions to fill)", true)).field(Field.doc("reportsTo", "Reports to position", false, POSITION)).field(text("jobFamily", "Job family", false)).field(Field.ref("jobCode", "Job code from the job catalogue (HCM-006)", false, HcmB1Kinds.R_JOB)).field(bool("critical", "Critical position (succession planning focus)"))
                 .field(text("nextPositions", "Career path: positions a person in this one can move to next (position numbers, comma-separated)", false))
                 .transition(t("close", "Close position", s("ACTIVE"), "CLOSED", "hcm.position.close", text("reason", "Reason", false))).build();
         DocType history = base(JOBHISTORY, "Job history entry", "JH").statuses("RECORDED").initial("RECORDED").editable()
                 .field(Field.doc("employee", "Employee", true, EMPLOYEE)).field(date("effectiveDate", "Effective date", true))
-                .field(Field.enumOf("changeType", "Type of change", true, "HIRE", "TRANSFER", "PROMOTION", "MANAGER_CHANGE", "POSITION_CHANGE", "TERMINATION", "OTHER")).field(text("summary", "What changed", true)).build();
+                .field(Field.enumOf("changeType", "Type of change", true, "HIRE", "TRANSFER", "PROMOTION", "MANAGER_CHANGE", "POSITION_CHANGE", "TERMINATION", "CONFIRMATION", "PROBATION_EXTENDED", "OTHER")).field(text("summary", "What changed", true)).build();
         DocType empdoc = base(EMPDOC, "Employee document", "ED").statuses("ACTIVE", "ARCHIVED").initial("ACTIVE").editable("ACTIVE")
                 .field(Field.doc("employee", "Employee", true, EMPLOYEE)).field(Field.enumOf("category", "Category", true, "CONTRACT", "CERTIFICATE", "POLICY_ACK", "QUALIFICATION", "OTHER")).field(text("title", "Title", true))
                 .field(text("storageRef", "Where the file is kept (file name or storage reference; the file itself is not stored in AlphaVyne)", true)).field(date("expiryDate", "Valid until", false)).field(bool("confidential", "Confidential"))
@@ -56,7 +56,7 @@ final class HcmPeopleTypes {
                 .transition(t("cancel", "Cancel", s("PLANNED"), "CANCELLED", "hcm.globalassign.manage")).build();
         DocType task = base(TASK, "HR task", "HT").statuses("OPEN", "DONE", "CANCELLED").initial("OPEN").editable("OPEN")
                 .field(text("title", "Task", true)).field(text("assignee", "Assigned to (login name)", true)).field(Field.doc("employee", "About employee", false, EMPLOYEE)).field(date("dueDate", "Due date", false))
-                .field(Field.enumOf("category", "Category", true, "ONBOARDING", "RULE", "REVIEW", "LEARNING", "OTHER")).field(text("source", "Source document", false)).field(Field.doc("onboarding", "Onboarding case", false, ONBOARDING))
+                .field(Field.enumOf("category", "Category", true, "ONBOARDING", "RULE", "REVIEW", "LEARNING", "OFFBOARDING", "OTHER")).field(text("source", "Source document", false)).field(Field.doc("onboarding", "Onboarding case", false, ONBOARDING))
                 .field(text("phase", "Phase", false)).field(bool("mandatory", "Must be done before the onboarding can move on")).field(Field.enumOf("kind", "Kind of work", false, "DOCUMENT", "FORM", "POLICY", "EQUIPMENT", "ACCESS", "CHECKIN", "MEETING", "OTHER"))
                 .transition(t("complete", "Mark done", s("OPEN"), "DONE", "hcm.task.complete")).transition(t("cancel", "Cancel", s("OPEN"), "CANCELLED", "hcm.task.update")).build();
 
@@ -68,6 +68,7 @@ final class HcmPeopleTypes {
                 .transition(ta("approve", "Approve", s("SUBMITTED"), "APPROVED", "hcm.requisition.approve"))
                 .transition(t("reject", "Reject", s("SUBMITTED"), "REJECTED", "hcm.requisition.approve", text("reason", "Reason", true)))
                 .transition(t("post", "Post the job", s("APPROVED"), "OPEN", "hcm.requisition.post", bool("internal", "Internal job board"), bool("careerSite", "Career site"), bool("jobBoard", "External job boards"), bool("social", "Social media")))
+                .transition(t("recordposting", "Record a manual posting (Naukri, LinkedIn... posted by HR; A-600)", s("OPEN"), "OPEN", "hcm.requisition.post", Field.enumOf("board", "Where it was posted", true, "NAUKRI", "LINKEDIN", "OTHER"), text("url", "Posting URL", true), money("cost", "Posting cost (minor units, optional)", false), date("postedOn", "Posted on", false)))
                 .transition(t("close", "Close requisition", s("APPROVED", "OPEN"), "CLOSED", "hcm.requisition.post", text("reason", "Reason", false))).build();
         DocType cand = base(CANDIDATE, "Candidate", "CA").statuses("POOL", "ACTIVE", "HIRED", "REJECTED", "WITHDRAWN").initial("POOL").editable("POOL", "ACTIVE")
                 .field(text("name", "Name", true)).field(text("email", "Email", true)).field(text("phone", "Phone", false)).field(Field.enumOf("source", "Source", true, "REFERRAL", "CAREER_SITE", "JOB_BOARD", "SOCIAL", "AGENCY", "CAMPUS", "OTHER"))
@@ -96,7 +97,7 @@ final class HcmPeopleTypes {
                 .field(date("expiryDate", "Offer valid until", true)).field(date("contractEnd", "Contract end date (contract and contingent offers)", false)).amount("annualBase")
                 .transition(t("submit", "Submit for approval", s("DRAFT"), "SUBMITTED", "hcm.offer.submit")).transition(ta("approve", "Approve", s("SUBMITTED"), "APPROVED", "hcm.offer.approve"))
                 .transition(t("reject", "Send back", s("SUBMITTED"), "DRAFT", "hcm.offer.approve", text("reason", "Reason", true))).transition(t("send", "Send to candidate (generates the letter)", s("APPROVED"), "SENT", "hcm.offer.send"))
-                .transition(t("accept", "Record acceptance", s("SENT"), "ACCEPTED", "hcm.offer.send", date("acceptedOn", "Accepted on", true))).transition(t("decline", "Record decline", s("SENT"), "DECLINED", "hcm.offer.send", text("reason", "Reason", false)))
+                .transition(t("accept", "Record acceptance", s("SENT"), "ACCEPTED", "hcm.offer.send", date("acceptedOn", "Accepted on", true), text("signedName", "Click to sign: type the candidate's full name as it appears on the letter (internal evidence, not a qualified e-signature; A-602)", true))).transition(t("decline", "Record decline", s("SENT"), "DECLINED", "hcm.offer.send", text("reason", "Reason", false)))
                 .transition(t("withdraw", "Withdraw", s("DRAFT", "SUBMITTED", "APPROVED", "SENT"), "WITHDRAWN", "hcm.offer.send")).build();
         DocType onb = base(ONBOARDING, "Onboarding case", "OB").statuses("PREBOARDING", "ACTIVE", "COMPLETED", "CANCELLED").initial("PREBOARDING").editable("PREBOARDING", "ACTIVE")
                 .field(Field.doc("employee", "New hire", true, EMPLOYEE)).field(Field.doc("buddy", "Buddy", false, EMPLOYEE)).field(Field.doc("mentor", "Mentor", false, EMPLOYEE))
@@ -117,7 +118,8 @@ final class HcmPeopleTypes {
                         Field.enumOf("match", "With further conditions: ALL must hold (default) or ANY of them", false, "ALL", "ANY"),
                         text("field2", "Second condition: field", false), Field.enumOf("op2", "Second condition", false, "EQ", "NE", "GT", "GE", "LT", "LE", "EMPTY", "NOT_EMPTY", "IN"), text("value2", "Second condition: value", false),
                         text("field3", "Third condition: field", false), Field.enumOf("op3", "Third condition", false, "EQ", "NE", "GT", "GE", "LT", "LE", "EMPTY", "NOT_EMPTY", "IN"), text("value3", "Third condition: value", false),
-                        Field.enumOf("outcome", "Then", true, "BLOCK", "FLAG", "TASK"), text("message", "Message shown or task title", true), text("assignee", "Login name that receives the task (outcome TASK)", false)), "hrrule"));
+                        Field.enumOf("outcome", "Then", true, "BLOCK", "FLAG", "TASK", "SET"), text("message", "Message shown or task title", true), text("assignee", "Login name that receives the task (outcome TASK)", false),
+                        text("setField", "Outcome SET (hcm.rules.set_actions_enabled): the field to fill. Never the number, status, employee or login fields", false), text("setValue", "Outcome SET: the value to write, or @field to copy another field of the document. A value beginning @ in a condition compares with that field (HCM-022)", false)), "hrrule"));
     }
 
     static List<RefSeed> demoReferenceData() {

@@ -1,5 +1,5 @@
 // Browser end-to-end check of the data-migration page: pick an importer, paste a CSV with different headers, map the columns, see the row errors,
-// correct the file, commit, see the batch committed, download the result file, roll back. Run against the dev harness (see backend/dev-harness/README.txt).
+// correct the file, commit, see the batch committed, download the result file, roll back. Run against the stand-in harness (see backend/standin/README.txt).
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);

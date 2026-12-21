@@ -45,6 +45,12 @@ public class WarehouseService implements WarehouseApi {
 
     RecordStore store() { return stores.of("wm"); }
 
+    private WmW4Service w4;
+
+    /** Wave W4 rules (optional so that the module works without them; every behaviour is behind a switch that defaults to off). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setW4(WmW4Service w4) { this.w4 = w4; }
+
     private Instant now() { return Instant.now(clock).truncatedTo(ChronoUnit.MICROS); }
 
     static String binKey(String plant, String sloc, String code) { return plant + "|" + sloc + "|" + code; }
@@ -84,7 +90,8 @@ public class WarehouseService implements WarehouseApi {
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Map<String, Object> m = new java.util.LinkedHashMap<>(d.data());
         m.put("binCode", code); m.put("key", key); m.put("loc", plant + "|" + sloc);
-        return d.withData(m);
+        Doc out = d.withData(m);
+        return w4 == null ? out : w4.binSave(out);
     }
 
     // ---- stock per bin ----------------------------------------------------------------------------------------------------------------
@@ -94,7 +101,7 @@ public class WarehouseService implements WarehouseApi {
                 Data.mapOf("material", material, "plant", plant, "storageLocation", sloc, "bin", bin, "qtyMilli", 0L, "since", ""), "system", now(), "system", now(), 0));
     }
 
-    private void adjust(String material, String plant, String sloc, String bin, long delta, String actor) {
+    void adjust(String material, String plant, String sloc, String bin, long delta, String actor) {
         Doc r = stockRow(material, plant, sloc, bin);
         long cur = Data.lng(r.data(), "qtyMilli");
         long next = cur + delta;
@@ -120,6 +127,8 @@ public class WarehouseService implements WarehouseApi {
         }
         return sum;
     }
+
+    long binLoadPublic(String plant, String sloc, String bin) { return binLoad(plant, sloc, bin, null); }
 
     /** Everything held in, or on its way to, a bin (all materials), ignoring one open task (the one being checked). */
     private long binLoad(String plant, String sloc, String bin, String excludeTask) {
@@ -163,7 +172,7 @@ public class WarehouseService implements WarehouseApi {
     /** One destination bin of a putaway and how much of the quantity it takes. */
     public record PutawayLine(String bin, long qtyMilli, String strategy, String reason) {}
 
-    private record Cand(String bin, int rank, long key, String strategy, String why, long room) {}
+    private record Cand(String bin, long pre, int rank, long key, String strategy, String why, long room) {}
 
     static long seqOf(Doc b) { return b.data().get("sequence") == null ? 1_000_000L : Data.lng(b.data(), "sequence"); }
 
@@ -183,6 +192,8 @@ public class WarehouseService implements WarehouseApi {
             String strategy = type == null || Data.str(type.data(), "putawayStrategy") == null ? "NEXT_EMPTY_BIN" : Data.str(type.data(), "putawayStrategy");
             String fixed = Data.str(b.data(), "fixedMaterial");
             if (fixed != null && !fixed.equals(material)) continue;
+            long pre = 0;
+            if (w4 != null) { java.util.OptionalLong o = w4.putawayPre(b, material); if (o.isEmpty()) continue; pre = o.getAsLong(); }
             long cap = b.data().get("capacity") == null ? 0 : Qty.milli(b.data(), "capacity");
             long held = onHand(material, plant, sloc, code), inbound = reserved(plant, sloc, code, material, false);
             long load = binLoad(plant, sloc, code, null), other = load - held - inbound;
@@ -198,9 +209,9 @@ public class WarehouseService implements WarehouseApi {
                 case "BEST_FIT" -> { if (cap <= 0) continue; rank = 3; key = room - qtyMilli; why = "best fit (" + Qty.text(Math.max(0, room - qtyMilli)) + " free after putaway)"; }
                 default -> { if (held + inbound + other > 0 || fixed != null && !fixed.equals(material)) continue; rank = 4; why = "first empty bin"; }
             }
-            out.add(new Cand(code, rank, key, strategy, why, room));
+            out.add(new Cand(code, pre, rank, key, strategy, why, room));
         }
-        out.sort(java.util.Comparator.comparingInt(Cand::rank).thenComparingLong(Cand::key).thenComparing(Cand::bin));
+        out.sort(java.util.Comparator.comparingLong(Cand::pre).thenComparingInt(Cand::rank).thenComparingLong(Cand::key).thenComparing(Cand::bin));
         return out;
     }
 
@@ -268,6 +279,7 @@ public class WarehouseService implements WarehouseApi {
             long load = binLoad(plant, sloc, tcode, self);
             if (load + qty > cap) errors.add("Bin " + tcode + " capacity " + Qty.text(cap) + " would be exceeded (" + Qty.text(load) + " held or inbound, " + Qty.text(qty) + " more).");
         }
+        if (w4 != null) w4.taskChecks(task, fb, tb, material, qty, errors, self);
     }
 
     Doc onTaskTransition(Doc t, String action, Map<String, Object> params, Principal by) {
@@ -376,7 +388,7 @@ public class WarehouseService implements WarehouseApi {
         List<BinStockRow> candidates = new ArrayList<>();
         for (BinStockRow r : binStock(plant, sloc, material)) if ("STORAGE".equals(r.role()) && r.availableMilli() > 0) {
             Doc b = bin(plant, sloc, r.bin()).orElse(null);
-            if (b != null && "ACTIVE".equals(b.status())) candidates.add(r);
+            if (b != null && "ACTIVE".equals(b.status()) && (w4 == null || !w4.removalBlocked(b))) candidates.add(r);
         }
         Map<String, String> strategy = new LinkedHashMap<>();
         for (BinStockRow r : candidates) {
@@ -388,6 +400,8 @@ public class WarehouseService implements WarehouseApi {
             boolean path = "PICK_PATH".equals(strategy.get(a.bin())) && "PICK_PATH".equals(strategy.get(b.bin()));
             int c = path ? Long.compare(seqOf(bin(plant, sloc, a.bin()).orElseThrow()), seqOf(bin(plant, sloc, b.bin()).orElseThrow()))
                     : largest ? Long.compare(b.availableMilli(), a.availableMilli()) : a.since().compareTo(b.since());
+            String rule = w4 == null ? null : w4.removalRule(material);
+            if (rule != null) c = "LIFO".equals(rule) ? b.since().compareTo(a.since()) : "SMALLEST_FIRST".equals(rule) ? Long.compare(a.availableMilli(), b.availableMilli()) : a.since().compareTo(b.since());
             return c != 0 ? c : a.bin().compareTo(b.bin());
         });
         List<PickLine> out = new ArrayList<>();

@@ -99,6 +99,16 @@ public class JdbcLedgerStore implements LedgerStore {
     }
 
     @Override
+    public void updateAccount(String code, String name, String indAsLine, String gaapLine, boolean active, boolean deletionFlag) {
+        jdbc.update("UPDATE fi.account SET name = ?, ind_as_line = COALESCE(?, ind_as_line), gaap_line = COALESCE(?, gaap_line), active = ?, deletion_flag = ? WHERE code = ?", name, indAsLine, gaapLine, active, deletionFlag, code);
+    }
+
+    @Override
+    public Set<String> deletionFlagged() {
+        return new java.util.LinkedHashSet<>(jdbc.query("SELECT code FROM fi.account WHERE deletion_flag ORDER BY code", (rs, n) -> rs.getString("code").trim()));
+    }
+
+    @Override
     public Set<String> assignedAccounts(String company) {
         return new LinkedHashSet<>(jdbc.query("SELECT account_code FROM fi.company_account WHERE company_code = ? ORDER BY account_code",
                 (rs, n) -> rs.getString(1).trim(), company));
@@ -173,11 +183,13 @@ public class JdbcLedgerStore implements LedgerStore {
         int lineNo = 1;
         for (JournalLine l : e.lines()) {
             batch.add(new Object[] {e.companyCode(), e.number(), lineNo++, l.account(), l.debit(), l.credit(), l.memo(),
-                    l.currency(), l.txnDebit(), l.txnCredit(), l.rate(), l.groupDebit(), l.groupCredit(), l.partner()});
+                    l.currency(), l.txnDebit(), l.txnCredit(), l.rate(), l.groupDebit(), l.groupCredit(), l.partner(),
+                    l.dims() == null ? null : l.dims().costCentre(), l.dims() == null ? null : l.dims().profitCentre(), l.dims() == null ? null : l.dims().segment(),
+                    l.dims() == null ? null : l.dims().project(), l.dims() == null ? null : l.dims().wbs()});
         }
         jdbc.batchUpdate("INSERT INTO fi.journal_line (company_code, entry_number, line_no, account_code, debit, credit, memo, "
-                + "txn_currency, txn_debit, txn_credit, rate, group_debit, group_credit, partner_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", batch);
+                + "txn_currency, txn_debit, txn_credit, rate, group_debit, group_credit, partner_id, cost_centre, profit_centre, segment, project_code, wbs_code) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", batch);
     }
 
     @Override
@@ -197,7 +209,7 @@ public class JdbcLedgerStore implements LedgerStore {
     private Map<String, List<JournalLine>> loadLines(String company, String number) {
         Map<String, List<JournalLine>> out = new LinkedHashMap<>();
         String sql = "SELECT entry_number, account_code, debit, credit, memo, txn_currency, txn_debit, txn_credit, rate, "
-                + "group_debit, group_credit, partner_id FROM fi.journal_line WHERE company_code = ?"
+                + "group_debit, group_credit, partner_id, cost_centre, profit_centre, segment, project_code, wbs_code FROM fi.journal_line WHERE company_code = ?"
                 + (number == null ? "" : " AND entry_number = ?")
                 + " ORDER BY entry_number, line_no";
         jdbc.query(sql, rs -> {
@@ -205,7 +217,8 @@ public class JdbcLedgerStore implements LedgerStore {
                     .add(new JournalLine(rs.getString("account_code").trim(), rs.getLong("debit"), rs.getLong("credit"),
                             rs.getString("memo"), rs.getString("txn_currency").trim(), rs.getLong("txn_debit"),
                             rs.getLong("txn_credit"), rs.getBigDecimal("rate"), rs.getLong("group_debit"),
-                            rs.getLong("group_credit"), rs.getString("partner_id")));
+                            rs.getLong("group_credit"), rs.getString("partner_id"),
+                            com.alphaxine.alphavyne.fi.api.LineDimensions.of(rs.getString("cost_centre"), rs.getString("profit_centre"), rs.getString("segment"), rs.getString("project_code"), rs.getString("wbs_code"))));
         }, number == null ? new Object[] {company} : new Object[] {company, number});
         return out;
     }
@@ -264,6 +277,35 @@ public class JdbcLedgerStore implements LedgerStore {
         jdbc.query(sql.toString(),
                 rs -> { out.put(rs.getString("code").trim(), new Balance(rs.getLong("d"), rs.getLong("c"))); },
                 args.toArray());
+        return out;
+    }
+
+    @Override
+    public List<DimBalance> dimensionBalances(String company, Ledger ledger, LocalDate from, LocalDate to, boolean includeClosing) {
+        StringBuilder sql = new StringBuilder("SELECT l.account_code AS code, l.cost_centre AS cc, l.profit_centre AS pc, l.segment AS sg, l.project_code AS pr, l.wbs_code AS wb, "
+                + "SUM(l.debit) AS d, SUM(l.credit) AS c").append(LEDGER_JOIN);
+        List<Object> args = new ArrayList<>(List.of(company, ledger.name()));
+        if (!includeClosing) sql.append(" AND e.type <> 'CLOSING'");
+        if (from != null) { sql.append(" AND e.entry_date >= ?"); args.add(from); }
+        if (to != null) { sql.append(" AND e.entry_date <= ?"); args.add(to); }
+        sql.append(" GROUP BY l.account_code, l.cost_centre, l.profit_centre, l.segment, l.project_code, l.wbs_code ORDER BY l.account_code");
+        List<DimBalance> out = new ArrayList<>();
+        jdbc.query(sql.toString(), rs -> {
+            out.add(new DimBalance(rs.getString("code").trim(),
+                    com.alphaxine.alphavyne.fi.api.LineDimensions.of(rs.getString("cc"), rs.getString("pc"), rs.getString("sg"), rs.getString("pr"), rs.getString("wb")),
+                    rs.getLong("d"), rs.getLong("c")));
+        }, args.toArray());
+        return out;
+    }
+
+    @Override
+    public Map<String, Balance> txnBalances(String company, Ledger ledger, String currency, LocalDate to) {
+        StringBuilder sql = new StringBuilder("SELECT l.account_code AS code, SUM(l.txn_debit) AS d, SUM(l.txn_credit) AS c").append(LEDGER_JOIN).append(" AND l.txn_currency = ?");
+        List<Object> args = new ArrayList<>(List.of(company, ledger.name(), currency));
+        if (to != null) { sql.append(" AND e.entry_date <= ?"); args.add(to); }
+        sql.append(" GROUP BY l.account_code");
+        Map<String, Balance> out = new LinkedHashMap<>();
+        jdbc.query(sql.toString(), rs -> { out.put(rs.getString("code").trim(), new Balance(rs.getLong("d"), rs.getLong("c"))); }, args.toArray());
         return out;
     }
 

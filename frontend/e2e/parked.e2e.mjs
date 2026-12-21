@@ -46,10 +46,10 @@ const BANNER = 'Not part of your pilot \u2014 schema retained, no support';
 await step('sign in as admin', async () => { await login('admin', ADMIN_PW); });
 await step('the server publishes the parked list', async () => {
   const r = must(await api('/api/platform/parked-modules'), 'parked-modules');
-  expect(['ewm', 'tm', 'pp', 'qm', 'pm', 'plm', 'wm'].every((m) => r.modules.includes(m)), JSON.stringify(r));
+  expect(['ewm', 'tm', 'pm', 'plm', 'wm'].every((m) => r.modules.includes(m)) && !r.modules.includes('pp') && !r.modules.includes('qm'), JSON.stringify(r));   // PP and QM were un-parked in wave 9b
   expect(r.message.startsWith('Not part of your pilot'), r.message);
 });
-for (const m of ['pp', 'qm', 'pm', 'plm', 'wm']) {
+for (const m of ['pm', 'plm', 'wm']) {
   await step(`banner on a ${m.toUpperCase()} page`, async () => {
     await page.goto(BASE + `/#/${m}`);
     await page.getByTestId('parked-banner').waitFor();
@@ -62,7 +62,7 @@ for (const m of ['ewm', 'tm']) {
     await page.getByTestId('parked-banner').waitFor();
   });
 }
-for (const m of ['mm', 'sd', 'hcm', 'crm']) {
+for (const m of ['mm', 'sd', 'hcm', 'crm', 'pp', 'qm']) {   // pp, qm: un-parked in wave 9b
   await step(`no banner on ${m.toUpperCase()} (not parked)`, async () => {
     await page.goto(BASE + `/#/${m}`);
     await page.locator('.app-shell').waitFor();
@@ -70,11 +70,14 @@ for (const m of ['mm', 'sd', 'hcm', 'crm']) {
     expect((await page.getByTestId('parked-banner').count()) === 0, 'banner on a pilot module');
   });
 }
-await step('banner disappears when the flag is removed from the list', async () => {
-  await page.route('**/api/platform/parked-modules', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ modules: ['qm'], message: BANNER, hiddenNavigation: [] }) }));
+await step('banner disappears when the flag is removed from the list, and PP can be parked again by listing it', async () => {
+  await page.route('**/api/platform/parked-modules', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ modules: ['pm'], message: BANNER, hiddenNavigation: [] }) }));
   await page.goto(BASE + '/#/pp'); await page.locator('.app-shell').waitFor(); await page.waitForTimeout(400);
   expect((await page.getByTestId('parked-banner').count()) === 0, 'PP banner still shown after removal');
-  await page.goto(BASE + '/#/qm'); await page.getByTestId('parked-banner').waitFor();
+  await page.goto(BASE + '/#/pm'); await page.getByTestId('parked-banner').waitFor();
+  await page.unroute('**/api/platform/parked-modules');
+  await page.route('**/api/platform/parked-modules', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ modules: ['pp', 'qm'], message: BANNER, hiddenNavigation: [] }) }));
+  await page.goto(BASE + '/#/pp'); await page.getByTestId('parked-banner').waitFor();
   await page.unroute('**/api/platform/parked-modules');
 });
 await step('launcher marks parked modules and offers no dead entries', async () => {

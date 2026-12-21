@@ -66,5 +66,30 @@ public interface IamStore {
 
     List<PermissionDef> permissions();
 
+    /** Permissions of the user's roles AND of every role those roles include, transitively (composite roles, PLATFORM-002). */
     Set<String> permissionsOfUser(String userId);
+
+    /** role -> the roles it includes (composite roles); empty until an administrator defines some. */
+    Map<String, Set<String>> roleIncludes();
+
+    /** Replaces the roles {@code role} includes. The caller has checked for cycles. */
+    void setRoleIncludes(String role, Set<String> included);
+
+    /** Role code -> its own permissions plus those of every role it includes, transitively. */
+    default Map<String, Set<String>> effectiveRolePermissions() {
+        Map<String, Set<String>> direct = rolePermissions(), inc = roleIncludes(), out = new java.util.TreeMap<>();
+        for (Role r : roles()) {
+            Set<String> perms = new java.util.TreeSet<>(direct.getOrDefault(r.code(), Set.of()));
+            java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(inc.getOrDefault(r.code(), Set.of()));
+            Set<String> seen = new java.util.HashSet<>(java.util.List.of(r.code()));
+            while (!todo.isEmpty()) {
+                String c = todo.pop();
+                if (!seen.add(c)) continue;
+                perms.addAll(direct.getOrDefault(c, Set.of()));
+                todo.addAll(inc.getOrDefault(c, Set.of()));
+            }
+            out.put(r.code(), perms);
+        }
+        return out;
+    }
 }

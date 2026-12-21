@@ -110,7 +110,24 @@ public class JdbcRecordStores implements RecordStores {
             }
             sql.append(" ORDER BY id DESC LIMIT ?");
             a.add(Math.max(1, Math.min(q.limit() <= 0 ? 200 : q.limit(), 5000)));
-            return jdbc.query(sql.toString(), Store::map, a.toArray());
+            long t0 = System.nanoTime();
+            List<Doc> rows = jdbc.query(sql.toString(), Store::map, a.toArray());
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            if (ms >= 50) com.alphaxine.alphavyne.platform.common.SlowStatements.report("list " + t + " kind=" + q.kind(), ms);   // PLATFORM-069: the sink applies the configured threshold
+            return rows;
+        }
+
+        @Override
+        public int deleteByData(String kind, String dataKey, String dataValue) {
+            if (kind == null || kind.isBlank() || kind.startsWith("ref.") || dataKey == null || dataKey.isBlank() || dataValue == null) throw new IllegalArgumentException("Erasure deletes log kinds by one field only.");
+            return jdbc.update("DELETE FROM " + t + " WHERE kind = ? AND (data ->> ?) = ?", kind, dataKey, dataValue);
+        }
+
+        @Override
+        public int deleteOlderThan(String kind, Instant cutoff, String onlyStatus) {
+            if (kind == null || kind.isBlank() || kind.startsWith("ref.")) throw new IllegalArgumentException("Retention deletes log kinds only.");
+            if (onlyStatus != null && !onlyStatus.isBlank()) return jdbc.update("DELETE FROM " + t + " WHERE kind = ? AND created_at < ? AND status = ?", kind, ts(cutoff), onlyStatus);
+            return jdbc.update("DELETE FROM " + t + " WHERE kind = ? AND created_at < ?", kind, ts(cutoff));
         }
 
         private static boolean notBlank(String s) { return s != null && !s.isBlank(); }

@@ -1,9 +1,12 @@
-// Browser end-to-end of the wave 2 sales and finance extensions: framework contracts with call-offs, customer portal, quote costing, export compliance, intercompany, treasury. Run against the dev harness (restart it first):
+// Browser end-to-end of the wave 2 sales and finance extensions: framework contracts with call-offs, customer portal, quote costing, export compliance, intercompany, treasury. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node o2c.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -53,7 +56,7 @@ await step('contract: a quantity contract is created at an agreed price and acti
   await setField('Customer', CUSTOMER);
   await setField('Kind: QUANTITY = target quantity per material, VALUE = one target value for the whole agreement', 'QUANTITY');
   await field('Valid from').fill('2026-11-01');
-  await field('Valid to').fill('2026-12-31');
+  await field('Valid to').fill(D(90));
   await setField('Currency (the company currency)', 'INR');
   await page.locator('.content select[aria-label="Material"]').first().selectOption({ index: 1 });
   MATERIAL = await page.locator('.content select[aria-label="Material"]').first().inputValue();
@@ -111,7 +114,13 @@ await step('contract: a contract with call-offs cannot be cancelled, only closed
 });
 
 
-const PW = 'Cust-Portal-Pw-12345';
+const PW = 'Cust-Portal-Pw-12345', OWN_PW = 'Customer-Own-Pw-6789';
+// WP-13: the portal is off and its allow-list empty by default; enable it for the demo customer through the configuration API (as an administrator would in the Admin Console).
+const setting = async (key, value) => {
+  const call = (path, body) => page.evaluate(async ([p, b]) => { const lr = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: b.pw }) }); const t = (await lr.json()).token; delete b.pw; const r = await fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json().catch(() => null) }; }, [path, body]);
+  const d = await call('/api/config/drafts', { key, value, comment: 'e2e', pw: ADMIN_PW }); expect(d.status < 300, 'draft ' + key + ' ' + d.status);
+  const a = await call('/api/config/activate', { key, version: d.body.version, pw: ADMIN_PW }); expect(a.status < 300, 'activate ' + key + ' ' + a.status);
+};
 await step('portal: stock is booked, the order is delivered with carrier and tracking and invoiced; a customer login is created', async () => {
   await go('/mm/matplant/new');
   await setField('Material', MATERIAL);
@@ -150,6 +159,8 @@ await step('portal: stock is booked, the order is delivered with carrier and tra
   await page.getByRole('heading', { name: /Billing document BL-/ }).waitFor();
   await action('Post to accounting');
   await page.getByText('Post to accounting: done.').waitFor();
+  await setting('sd.portal.allowed_customers', [CUSTOMER]);
+  await setting('sd.portal.enabled', true);
   await go('/sd/custacct/new');
   await setField('Customer (the only customer this login can see)', CUSTOMER);
   await field('Login name (lower-case letters, digits, . _ @ -)').fill('cust.demo');
@@ -166,8 +177,20 @@ await step('portal: stock is booked, the order is delivered with carrier and tra
 await logout();
 
 await step('portal: the customer sees the portal tile, own order with shipped delivery, tracking and open invoice', async () => {
-  await login('cust.demo', PW);
+  // A-820: the handed-over password must be replaced before anything else is reachable (interstitial instead of the app)
+  await page.goto(BASE + '/#/login');
+  await page.getByLabel('Username').fill('cust.demo');
+  await page.getByLabel('Password').fill(PW);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('must-change').waitFor();
+  expect(!(await page.getByRole('link', { name: /Customer portal|Admin Console|Sales \(SD\)/ }).isVisible().catch(() => false)), 'nothing else is reachable before the change');
+  await page.getByLabel('Current password').fill(PW);
+  await page.getByLabel('New password').fill(OWN_PW);
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await page.getByLabel('Username').waitFor();
+  await login('cust.demo', OWN_PW);
   await page.getByRole('link', { name: /Customer portal/ }).waitFor();
+  await go('/customer-portal');
   expect(!(await page.getByRole('link', { name: /Admin Console|Sales \(SD\)/ }).isVisible().catch(() => false)), 'no internal tiles');
   await go('/customer-portal/orders');
   await page.getByRole('table', { name: 'My orders' }).getByText(ORDER).waitFor();
@@ -212,7 +235,7 @@ await step('portal: support replies from CRM and the customer sees it in the por
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('heading', { name: /Ticket message/ }).waitFor();
   await logout();
-  await login('cust.demo', PW);
+  await login('cust.demo', OWN_PW);
   await go('/customer-portal/tickets/' + TICKET);
   await page.getByText('a replacement is on the way').waitFor();
   expect((await text(page.getByRole('list', { name: 'Conversation' }))).includes('Support'), 'sender shown');

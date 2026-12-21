@@ -1,4 +1,4 @@
-/* Shared component styles (Button, KpiTile, DataTable, Dialog, Drawer, Toast, Tabs, Pagination, states ...). Tokens only; no literal colours. */
+/* Shared component styles (Button, DataTable, Dialog, Drawer, Toast, Tabs, Pagination, states ...). Tokens only; no literal colours. */
 .icon { flex: none; vertical-align: middle; }
 .icon-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--error); color: #fff; font-size: 10px; font-weight: var(--fw-bold); line-height: 16px; text-align: center; }
 .btn.icon { position: relative; }
@@ -43,22 +43,6 @@
 .notconfigured .state-icon, .notconfigured .state-title { color: var(--warning); } .notconfigured .state-body { color: var(--text-2); }
 .notconfigured.compact { padding: var(--s-2) var(--s-3); font-size: var(--fs-sm); } .notconfigured.compact .state-title { font-size: var(--fs-sm); }
 
-/* KPI tiles */
-.kpi { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--e1); color: var(--text); text-decoration: none; min-width: 0; position: relative; }
-.kpi-link { transition: box-shadow var(--dur), border-color var(--dur), transform var(--dur); cursor: pointer; }
-.kpi-link:hover { box-shadow: var(--e2); border-color: var(--border-strong); text-decoration: none; transform: translateY(-1px); }
-.kpi-label { font-size: var(--fs-xs); font-weight: var(--fw-medium); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
-.kpi-main { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); }
-.kpi-value { font-size: var(--fs-xl); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: -.01em; }
-.kpi-unit { font-size: var(--fs-sm); color: var(--text-muted); font-weight: var(--fw-regular); }
-.kpi-spark { width: 40%; max-width: 110px; height: 32px; flex: none; }
-.kpi-foot { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; font-size: var(--fs-xs); }
-.kpi-delta { display: inline-flex; align-items: center; gap: 2px; font-weight: var(--fw-semibold); padding: 1px 6px; border-radius: var(--r-pill); }
-.kpi-delta.fav { color: var(--success); background: var(--success-bg); } .kpi-delta.unfav { color: var(--error); background: var(--error-bg); } .kpi-delta.flat { color: var(--text-2); background: var(--surface-3); }
-.kpi-hint { color: var(--text-muted); }
-.kpi-nc { display: flex; gap: 6px; align-items: center; color: var(--warning); font-weight: var(--fw-medium); font-size: var(--fs-sm); padding: 6px 0; }
-.kpi-err { display: flex; gap: 6px; align-items: center; color: var(--error); font-weight: var(--fw-medium); font-size: var(--fs-sm); padding: 6px 0; }
-.kpi-warning { border-left: 3px solid var(--warning); } .kpi-error { border-left: 3px solid var(--error); } .kpi-success { border-left: 3px solid var(--success); }
 .spark-line { fill: none; stroke: var(--series-1); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
 .spark-area { fill: var(--series-1); opacity: .14; }
 

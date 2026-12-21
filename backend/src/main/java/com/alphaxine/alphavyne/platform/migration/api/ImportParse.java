@@ -48,4 +48,24 @@ public final class ImportParse {
         if (v < min || v > max) throw new IllegalArgumentException("'" + s + "' must be between " + min + " and " + max + ".");
         return v;
     }
+
+    /** A three-letter upper-case currency code (whether it exists is the owning module's check). */
+    public static String currency(String s) {
+        if (s == null || !s.trim().matches("[A-Z]{3}")) throw new IllegalArgumentException("'" + s + "' is not a currency code; use three capital letters, e.g. INR.");
+        return s.trim();
+    }
+
+    /** A date that must lie within [min, max]: catches the 1900-01-01 and 2099-12-31 placeholders and swapped day/month that legacy extracts contain. */
+    public static LocalDate dateBetween(String s, LocalDate min, LocalDate max) {
+        LocalDate d = date(s);
+        if (d.isBefore(min) || d.isAfter(max)) throw new IllegalArgumentException("'" + s + "' is outside the plausible range " + min + " to " + max + ".");
+        return d;
+    }
+
+    /** An amount that must not be negative (legacy extracts carry the sign in the column, not in the number). */
+    public static long nonNegativeMoney(String s, int minorUnits) {
+        long v = money(s, minorUnits);
+        if (v < 0) throw new IllegalArgumentException("'" + s + "' is negative; this column is unsigned: put the amount in the debit or credit column that carries its sign.");
+        return v;
+    }
 }

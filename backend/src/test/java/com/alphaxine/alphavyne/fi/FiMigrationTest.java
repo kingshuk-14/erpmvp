@@ -82,7 +82,7 @@ class FiMigrationTest {
         assertEquals(2, done.committed());
         var rows = svc.rows(b.id(), null, 10, admin);
         assertEquals(1, rows.stream().map(r -> r.ref()).distinct().count());   // one document
-        assertTrue(env.store.entries("1000").stream().anyMatch(e -> e.number().startsWith("OB")), "OPENING entry type uses the OB prefix");
+        assertTrue(env.store.entries("1000").stream().anyMatch(e -> e.number().startsWith("MG")), "MIGRATION entry type uses the MG prefix");
         // re-run of the same file: everything is a duplicate, nothing posts twice
         BatchView again = stage("OPENING_BALANCE", TB);
         assertEquals(2, again.duplicate());
@@ -107,6 +107,17 @@ class FiMigrationTest {
         BatchView vendorOnCustomer = stage("OPEN_ITEM", "companyCode,kind,partner,documentNo,postingDate,amount,reconAccount,offsetAccount\n1000,AP," + partner + ",V-1,2026-04-02,10.00,220100,329900\n");
         assertEquals(1, vendorOnCustomer.invalid());
         assertEquals("ROLLED_BACK", svc.rollback(b.id(), admin).status());
+    }
+
+    @Test void implausibleDatesAndMalformedCurrenciesAreRejectedWithReasons() {
+        clearingAccount();
+        BatchView d = stage("OPENING_BALANCE", "companyCode,postingDate,account,debit,credit,memo\n1000,1900-01-01,160200,5.00,,a\n1000,1900-01-01,329900,,5.00,b\n");
+        assertEquals(2, d.invalid());
+        assertTrue(svc.rows(d.id(), "INVALID", 10, admin).get(0).errors().get(0).contains("plausible range"));
+        String partner = env.partner("CUSTOMER");
+        BatchView c = stage("OPEN_ITEM", "companyCode,kind,partner,documentNo,postingDate,amount,reconAccount,offsetAccount,currency\n1000,AR," + partner + ",I-1,2026-04-02,1.00,150100,329900,inr\n");
+        assertEquals(1, c.invalid());
+        assertTrue(svc.rows(c.id(), "INVALID", 10, admin).get(0).errors().stream().anyMatch(e -> e.contains("three capital letters")));
     }
 
     @Test void importersAreGatedByTheirOwnPermission() {

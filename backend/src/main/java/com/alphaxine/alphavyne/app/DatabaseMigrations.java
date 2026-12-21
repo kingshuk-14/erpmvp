@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 @Order(0)
 public class DatabaseMigrations implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(DatabaseMigrations.class);
-    static final List<String> MODULES = List.of("audit", "masterdata", "numbering", "iam", "org", "config", "documents", "fi", "workflow", "events", "mm", "wm", "src", "crm", "sd", "plm", "pp", "qm", "co", "pm", "ps", "hcm", "ewm", "tm", "migration");
+    static final List<String> MODULES = List.of("audit", "masterdata", "numbering", "iam", "org", "config", "documents", "fi", "workflow", "events", "mm", "wm", "src", "crm", "sd", "plm", "pp", "qm", "co", "pm", "ps", "hcm", "ewm", "tm", "migration", "mail", "ops", "notify", "privacy", "calendar");
 
     /**
      * alphavyne.migrations.mode:

@@ -53,6 +53,10 @@ final class FiTaxTypes {
                                 new Field("jurisdiction", "Jurisdiction (free text)", Type.TEXT, false), new Field("rateBp", "Rate in basis points (1% = 100); 0 is an explicit zero rate", Type.NUMBER, true),
                                 new Field("validFrom", "Valid from", Type.DATE, true), new Field("validTo", "Valid to (blank = open)", Type.DATE, false),
                                 new Field("companyCode", "Company code (blank = all)", Type.COMPANY, false),
-                                new Field("determinationKey", "Value of 'Tax code' in Account determination that selects the tax account (blank = the tax code)", Type.TEXT, false)), "taxrule"));
+                                new Field("determinationKey", "Value of 'Tax code' in Account determination that selects the tax account (blank = the tax code)", Type.TEXT, false),
+                                new Field("appliesTo", "GST determination (A-1303): applies only when the scope of the supply is this (for example INTRA or INTER); blank = always", Type.TEXT, false),
+                                new Field("rcmLiabilityKey", "GST determination: Tax code value in Account determination for the reverse-charge liability (purchases on reverse charge)", Type.TEXT, false),
+                                new Field("itcIneligibleKey", "GST determination: Tax code value for tax that is not creditable (ineligible)", Type.TEXT, false),
+                                new Field("itcBlockedKey", "GST determination: Tax code value for tax whose credit is blocked", Type.TEXT, false)), "taxrule"));
     }
 }

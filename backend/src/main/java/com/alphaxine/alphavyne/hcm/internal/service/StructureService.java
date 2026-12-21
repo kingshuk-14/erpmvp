@@ -58,7 +58,7 @@ public class StructureService implements KindService {
                 if ("complete".equals(action)) {
                     boolean mine = by.username().equals(Data.str(d.data(), "assignee"));
                     if (!mine && !by.has("hcm.task.update")) throw new PlatformException.Forbidden("Only the person the task is assigned to (or HR) can mark it done.");
-                    return d.put("completedBy", by.username()).put("completedOn", core.today().toString());
+                    return d.put("completedBy", by.username()).put("completedOn", core.today().toString()).put("completedOnBehalf", !mine);
                 }
                 return d;
             default: return d;

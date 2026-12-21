@@ -72,7 +72,9 @@ final class SrcMoreTypes {
                 .field(t("po", "Purchase order", true)).field(partner("vendor", "Vendor", true)).field(date("shipDate", "Shipped on", true)).field(date("expectedArrival", "Expected arrival", true)).field(t("carrier", "Carrier", false)).field(t("trackingRef", "Tracking reference", false))
                 .line(num("poLine", "PO line number", true)).line(new Field("qty", "Quantity shipped", Type.QTY, true))
                 .transition(tr("mark_received", "Goods arrived", s("SENT"), "RECEIVED", "src.asn.review")).transition(tr("cancel", "Cancel", s("SENT"), "CANCELLED", "src.asn.review")).build();
-        DocType pinv = base(PORTALINV, "Supplier invoice submission", "PI").statuses("SUBMITTED", "ACCEPTED", "REJECTED").initial("SUBMITTED").editable()
+        DocType pinv = base(PORTALINV, "Supplier invoice submission", "PI").statuses("SUBMITTED", "ACCEPTED", "REJECTED").initial("SUBMITTED").editable().optionalLines()
+                .line(new Field("poLine", "Order line number (W2: invoice with lines)", Type.NUMBER, false)).line(new Field("qty", "Quantity invoiced", Type.QTY, false)).line(new Field("unitPrice", "Unit price, minor units", Type.MONEY, false)).line(new Field("taxAmount", "Tax on the line as printed, minor units", Type.MONEY, false))
+                .field(Field.enumOf("docKind", "Invoice or credit memo (W2)", false, "INVOICE", "CREDIT_MEMO")).field(t("creditFor", "Invoice number a credit memo reverses (W2)", false)).field(money("taxAmount", "Tax total as printed (W2)", false))
                 .field(t("po", "Purchase order", true)).field(partner("vendor", "Vendor", true)).field(t("invoiceNumber", "Supplier's invoice number", true)).field(date("invoiceDate", "Invoice date", true)).field(money("amount", "Invoice total as printed", true))
                 .field(new Field("currency", "Currency", Type.CURRENCY, true)).field(t("note", "Note", false))
                 .transition(tr("accept", "Accept for processing", s("SUBMITTED"), "ACCEPTED", "src.portalinv.review", t("ivNumber", "Invoice document created in Materials Management (optional)", false)))

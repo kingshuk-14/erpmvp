@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/** {@code seq}, {@code number} and the hash chain are per company code. hashVersion 1 = Phase-0 encoding, 2 = multi-currency encoding. */
+/** {@code seq}, {@code number} and the hash chain are per company code. hashVersion 1 = Phase-0 encoding, 2 = multi-currency encoding, 3 = version 2 plus the ledger dimensions of every line (A-1300). */
 public record JournalEntry(
         String companyCode,
         long seq,

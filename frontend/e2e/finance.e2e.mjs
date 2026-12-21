@@ -213,7 +213,7 @@ await step('customer open items: clear the demo invoice against its receipt; the
 await step('vendor open items: state does not leak from the customer page; the demo invoice and payment clear against each other', async () => {
   await page.goto(BASE + '/#/finance/payables');
   await page.getByRole('heading', { name: 'Vendor open items' }).waitFor();
-  expect((await page.getByRole('status').count()) === 0, 'customer message leaked into the vendor page');
+  expect((await page.locator('[role=status]:not([data-testid=route-announcer]):not(.skeleton-block)').count()) === 0, 'customer message leaked into the vendor page');
   const boxes = page.locator('table.tbl tbody tr input[type=checkbox]');
   await boxes.first().waitFor();
   expect((await boxes.count()) === 2, 'expected invoice and payment');

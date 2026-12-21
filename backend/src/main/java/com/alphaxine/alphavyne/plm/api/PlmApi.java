@@ -20,6 +20,12 @@ public interface PlmApi {
 
     Optional<RoutingView> releasedRouting(String material, String plant, LocalDate on);
 
+    /** A BOM by its number when it is released or superseded (production versions, gap wave 4); empty otherwise. */
+    default Optional<BomView> bomByNumber(String number) { return Optional.empty(); }
+
+    /** A routing by its number when it is released or superseded (production versions, gap wave 4); empty otherwise. */
+    default Optional<RoutingView> routingByNumber(String number) { return Optional.empty(); }
+
     /** Materials that have a BOM valid on the date in the plant (for mass costing); empty when the implementation cannot list. */
     default List<String> productsWithReleasedBom(String plant, LocalDate on) { return List.of(); }
 

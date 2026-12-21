@@ -1,4 +1,4 @@
-// Browser end-to-end of the period-end close checklist (FI-007): automatic checks, accrual journals with auto-reversal, manual sign-off, closing the period, analytics. Run against the dev harness (restart it first):
+// Browser end-to-end of the period-end close checklist (FI-007): automatic checks, accrual journals with auto-reversal, manual sign-off, closing the period, analytics. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node close.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

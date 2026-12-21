@@ -47,4 +47,26 @@ public final class SdExtHooks {
         @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d); }
         @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.onTransition(d, a, p, by); }
     }
+
+    /** A-1301: service invoice without delivery. */
+    @Component
+    public static class ServiceInvoiceHook implements DocHook {
+        private final ServiceBillingService s;
+        public ServiceInvoiceHook(ServiceBillingService s) { this.s = s; }
+        @Override public String module() { return "sd"; }
+        @Override public String kind() { return com.alphaxine.alphavyne.sd.api.SdRevenue.SVCINV; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d, by, creating); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.onTransition(d, a, p, by); }
+    }
+
+    /** A-1301: credit and debit memo request. */
+    @Component
+    public static class MemoRequestHook implements DocHook {
+        private final MemoRequestService s;
+        public MemoRequestHook(MemoRequestService s) { this.s = s; }
+        @Override public String module() { return "sd"; }
+        @Override public String kind() { return com.alphaxine.alphavyne.sd.api.SdRevenue.BILLREQ; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d, by, creating); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.onTransition(d, a, p, by); }
+    }
 }

@@ -1,4 +1,4 @@
-// Browser end-to-end of WP-05 (service accrual): a service PO line with a cost object is refused with the flag off, receipt books the actual to the cost centre, an over-invoice is refused, the GR/IR page ages the balance (demo data). Run against the dev harness (restart it first):
+// Browser end-to-end of WP-05 (service accrual): a service PO line with a cost object is refused with the flag off, receipt books the actual to the cost centre, an over-invoice is refused, the GR/IR page ages the balance (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node service.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

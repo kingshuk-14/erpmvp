@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Async, Badge, Card, Empty, PageHeader } from '../../components/ui.jsx';
+import { Async, Badge, Card, Empty, PageHeader, Tile } from '../../components/ui.jsx';
 import { useQuery } from '../../api.js';
 import { useAuth } from '../../platform/Auth.jsx';
 import { Feedback, useAction } from '../../admin/common.jsx';
@@ -168,10 +168,10 @@ export function Shortlist() {
           <div className="self-end"><button className="btn primary" disabled={st.busy || (!f.material && !f.category)}>Shortlist suppliers</button></div>
         </form>
         {rows && (rows.length === 0 ? <Empty>No supplier matches.</Empty> : rows.map((r, i) => (
-          <div key={r.vendor} className="subcard">
+          <Tile key={r.vendor} dense>
             <h4>{i + 1}. {r.vendor} <Badge tone={r.status === 'QUALIFIED' ? 'green' : 'orange'}>{r.status}</Badge> <strong className="num">{r.score} points</strong></h4>
             <T label={`Factors of ${r.vendor}`} cols={[['factor', 'Factor'], ['points', 'Points', true], ['detail', 'Why']]} rows={r.factors} />
-          </div>
+          </Tile>
         )))}
       </Card>
       <Card title="Price benchmark">

@@ -45,6 +45,7 @@ public class AssetEnv {
             Map.of("COMPANY_CODE", Set.of("*"), "PLANT", Set.of("*")));
 
     public AssetEnv() {
+        config.values.put("fi.asset.allow_unsigned_rates", true);   // legacy tests use unsigned demo classes; the A-13 tests switch it off
         fi = new FiEnv().company("1000", "INR", null, 2026);
         numbering = new NumberingService(new InMemoryNumberRangeStore(), fi.audit);
         OutboxService outbox = new OutboxService(records, new ArrayList<>(), fi.clock);

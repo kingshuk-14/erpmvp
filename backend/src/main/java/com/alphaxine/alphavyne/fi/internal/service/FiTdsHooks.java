@@ -71,4 +71,14 @@ public final class FiTdsHooks {
         @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.challanBeforeSave(d); }
         @Override public Doc onTransition(Doc d, String action, Map<String, Object> p, Principal by) { return s.challanTransition(d, action, by); }
     }
+
+    /** A vendor credit note linked to the invoice it cancels (A-725): typed by Finance, checked against the accounts-payable items; it only changes the TDS base of that invoice in the payment run. */
+    @Component
+    public static class CreditLinkHook implements DocHook {
+        private final TdsPayableService s;
+        public CreditLinkHook(TdsPayableService s) { this.s = s; }
+        @Override public String module() { return "fi"; }
+        @Override public String kind() { return FiTds.TDSCREDITLINK; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.creditLinkBeforeSave(d, creating); }
+    }
 }

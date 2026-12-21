@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { Async, Badge, Card, Empty, PageHeader } from '../../components/ui.jsx';
+import { Async, Badge, Card, Empty, PageHeader, StatTile, TileGrid } from '../../components/ui.jsx';
 import { useQuery } from '../../api.js';
 import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
 import { Feedback, useAction } from '../../admin/common.jsx';
@@ -9,6 +9,10 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { BASES, docs, plm } from '../../docs/docApi.js';
 import { FieldInput } from '../../docs/Inputs.jsx';
 import ModelViewer from '../../components/ModelViewer.jsx';
+
+import { W4_NAV, W4_KIND_NAV, W4_ACTION_NAV } from '../w4/specs.js';
+import { w4Routes } from '../w4/pages.jsx';
+const W4_ROUTES = w4Routes('plm');
 
 const NAV = [
   ['/plm/bom', 'Bills of material', 'plm.bom.read'],
@@ -30,6 +34,9 @@ const NAV = [
   ['/plm/asbuilt', 'As-built records', 'plm.asbuilt.read'],
   ['/plm/asbuilt-capture', 'Capture as-built', 'plm.asbuilt.capture'],
   ['/plm/product-record', 'Product record', 'plm.asbuilt.read'],
+  ...W4_NAV.plm.map(([p, l, perm]) => [p, l, perm]),
+  ...(W4_ACTION_NAV.plm ?? []).map(([p, l, perm]) => [p, l, perm]),
+  ...W4_KIND_NAV.plm,
 ];
 const R = '/plm';
 const dapi = docs(BASES.plm);
@@ -395,7 +402,7 @@ function Traceability() {
       <Card><label>Source<select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source filter"><option value="">All</option><option>CUSTOMER</option><option>REGULATORY</option><option>INTERNAL</option></select></label></Card>
       <Async q={q}>{(m) => (
         <>
-          <div className="stats"><div className="stat"><div className="stat-label">Requirements</div><div className="stat-value">{m.activeRequirements}</div></div><div className="stat"><div className="stat-label">Design coverage</div><div className="stat-value">{m.designCoveragePct}%</div></div><div className="stat"><div className="stat-label">Verified</div><div className="stat-value">{m.verifiedPct}%</div></div></div>
+          <TileGrid kind="stat" role="group" aria-label="Key figures"><StatTile label="Requirements" value={m.activeRequirements} /><StatTile label="Design coverage" value={`${m.designCoveragePct}%`} /><StatTile label="Verified" value={`${m.verifiedPct}%`} /></TileGrid>
           <Card title="Matrix">{m.rows.length === 0 ? <Empty>No approved requirement.</Empty> : (
             <table className="tbl compact" aria-label="Traceability matrix"><thead><tr><th>Requirement</th><th>Source</th><th>Priority</th><th>State</th><th>Design elements</th><th>Test evidence</th><th>Gaps</th></tr></thead>
               <tbody>{m.rows.map((r) => (
@@ -539,6 +546,7 @@ export default function PlmApp() {
           <Route path="traceability" element={<Traceability />} />
           <Route path="asbuilt-capture" element={<CaptureAsBuilt />} />
           <Route path="product-record" element={<ProductRecord />} />
+          {W4_ROUTES.map(([p, Page]) => <Route key={p} path={p} element={<Page />} />)}
           <Route path=":kind" element={<DocList module="plm" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="plm" route={R} />} />
           <Route path=":kind/:number" element={<DocDetail module="plm" route={R} extras={extras} hideActions={['CHANGE.implement', 'CHANGEREQ.convert', 'DOCUMENT.add_revision', 'MBOMXFORM.approve_gate', 'MBOMXFORM.reject_gate', 'MBOMXFORM.publish', 'BOMXTRACT.confirm']} />} />

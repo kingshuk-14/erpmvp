@@ -9,6 +9,10 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { pm, reference } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
 
+import { W4_NAV, W4_KIND_NAV, W4_ACTION_NAV } from '../w4/specs.js';
+import { w4Routes } from '../w4/pages.jsx';
+const W4_ROUTES = w4Routes('pm');
+
 const NAV = [
   ['/pm/costs', 'Maintenance cost report', 'pm.costs.read'],
   ['/pm/due', 'Generate due maintenance', 'pm.flow.create'],
@@ -31,6 +35,9 @@ const NAV = [
   ['/pm/maintplan', 'Maintenance plans', 'pm.maintplan.read'],
   ['/pm/notification', 'Notifications', 'pm.notification.read'],
   ['/pm/maintorder', 'Maintenance orders', 'pm.maintorder.read'],
+  ...W4_NAV.pm.map(([p, l, perm]) => [p, l, perm]),
+  ...(W4_ACTION_NAV.pm ?? []).map(([p, l, perm]) => [p, l, perm]),
+  ...W4_KIND_NAV.pm,
 ];
 const R = '/pm';
 const money = (v) => showValue({ type: 'MONEY' }, v);
@@ -346,6 +353,7 @@ export default function PmApp() {
           <Route path="predictive" element={<Predictive />} />
           <Route path="spares" element={<Spares />} />
           <Route path="twin" element={<TwinScope />} />
+          {W4_ROUTES.map(([p, Page]) => <Route key={p} path={p} element={<Page />} />)}
           <Route path=":kind" element={<DocList module="pm" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="pm" route={R} defaults={() => ({ companyCode: '1000', plant: '1010', storageLocation: '0001', plannedDate: today() })} />} />
           <Route path=":kind/:number" element={<DocDetail module="pm" route={R} extras={extras} />} />

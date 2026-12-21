@@ -34,5 +34,12 @@ export const dash = {
   contractExpiry: (days = 60) => get(`hcm.ce|${days}`, `/api/hcm/workforce/contract-expiry${qs({ days })}`),
   spend: () => get('src.spend', '/api/src/analytics/spend'),
   reorder: () => get('mm.reorder', '/api/mm/reorder'),
+  layouts: () => http('GET', '/api/co/dashboards/layouts'),
+  publishLayout: (role, body) => http('POST', `/api/co/dashboards/layouts/${encodeURIComponent(role)}/publish`, body),
+  withdrawLayout: (role) => http('POST', `/api/co/dashboards/layouts/${encodeURIComponent(role)}/withdraw`),
+  reconPortfolio: (company) => get(`ps.rec|${company ?? ''}`, `/api/ps/ledger-reconciliation${qs({ company })}`),
+  reconProject: (n) => http('GET', `/api/ps/projects/${encodeURIComponent(n)}/ledger-reconciliation`),
+  budget: (n) => http('GET', `/api/ps/projects/${encodeURIComponent(n)}/budget`),
+  wbsActivities: (n, wbs) => http('GET', `/api/ps/projects/${encodeURIComponent(n)}/wbs/${encodeURIComponent(wbs)}/activities`),
 };
 export { request };

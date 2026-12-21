@@ -1,5 +1,5 @@
 {
-  "_comment": "Customer-signed configuration, NOT code, NOT auto-loaded. signOffName and signOffDate are deliberately absent: the engine refuses these codes until the chartered accountant signs the table and both are entered in the Admin Console. Each element of \"codes\" is the body of POST /api/config/reference/fi/TDSCODE; \"annotations\" is for the reader only (do not post it). Read ops/seed/tds/README.md first.",
+  "_comment": "Customer configuration, NOT code, NOT auto-loaded. Rates and thresholds are the values the CA SME signed for pilot configuration on 2026-12-08 (A-720 to A-726; docs/wave9). signOffName and signOffDate are deliberately absent: a production seed must carry the signing accountant's name, membership number and date before fi.tds.enabled is set; the engine refuses these codes until the name and date are entered in the Admin Console. Each element of \"codes\" is the body of POST /api/config/reference/fi/TDSCODE; \"annotations\" is for the reader only (do not post it). Read ops/seed/tds/README.md first.",
   "source": "docs/wave8/TDSCODE_seed_mapping.xlsx (sheet \"TDSCODE seed\")",
   "codes": [
     {
@@ -46,7 +46,7 @@
         "natureCode": "NS02",
         "formRef": "Form 131",
         "rateBp": 1000,
-        "thresholdSingleMinor": 5000000,
+        "thresholdSingleMinor": 0,
         "thresholdAggregateMinor": 5000000,
         "thresholdBasis": "AGGREGATE",
         "baseRule": "EX_GST",
@@ -63,7 +63,7 @@
         "natureCode": "NS03",
         "formRef": "Form 131",
         "rateBp": 200,
-        "thresholdSingleMinor": 5000000,
+        "thresholdSingleMinor": 0,
         "thresholdAggregateMinor": 5000000,
         "thresholdBasis": "AGGREGATE",
         "baseRule": "EX_GST",
@@ -101,7 +101,8 @@
         "thresholdAggregateMinor": 50000000,
         "thresholdBasis": "AGGREGATE",
         "baseRule": "EX_GST",
-        "effectiveFrom": "2026-04-01"
+        "effectiveFrom": "2026-04-01",
+        "doNotUse": true
       }
     }
   ],
@@ -128,7 +129,7 @@
     },
     "TDS-Q-GOODS": {
       "appliesTo": "Vendor invoice -> payment",
-      "workbookNote": "Rate 0.1%. Rs 50 lakh aggregate purchases from one seller in the tax year; buyer must have turnover > Rs 10 crore in the preceding year. Interacts with TCS u/s 394 (ex-206C(1H)) - only one applies."
+      "workbookNote": "Rate 0.1%. Rs 50 lakh aggregate purchases from one seller in the tax year; buyer must have turnover > Rs 10 crore in the preceding year. Interacts with TCS u/s 394 (ex-206C(1H)) - only one applies. DO NOT USE in the pilot (A-723): the engine refuses it and it cannot be assigned to a party (field doNotUse)."
     }
   }
 }

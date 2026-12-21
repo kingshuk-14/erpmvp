@@ -6,6 +6,7 @@ import './styles/tokens.css';
 import './styles.css';
 import './styles/components.css';
 import './styles/charts.css';
+import './styles/tiles.css';
 import './styles/shell.css';
 import { applyPrefs } from './platform/prefs.js';
 

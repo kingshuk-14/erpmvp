@@ -69,6 +69,20 @@ public class InMemoryRecordStores implements RecordStores {
             return out.size() > lim ? new ArrayList<>(out.subList(0, lim)) : out;
         }
 
+        @Override public synchronized int deleteByData(String kind, String dataKey, String dataValue) {
+            if (kind == null || kind.isBlank() || kind.startsWith("ref.") || dataKey == null || dataKey.isBlank() || dataValue == null) throw new IllegalArgumentException("Erasure deletes log kinds by one field only.");
+            int before = rows.size();
+            rows.values().removeIf(d -> kind.equals(d.kind()) && dataValue.equals(String.valueOf(d.data().get(dataKey))));
+            return before - rows.size();
+        }
+
+        @Override public synchronized int deleteOlderThan(String kind, java.time.Instant cutoff, String onlyStatus) {
+            if (kind == null || kind.isBlank() || kind.startsWith("ref.")) throw new IllegalArgumentException("Retention deletes log kinds only.");
+            int before = rows.size();
+            rows.values().removeIf(d -> kind.equals(d.kind()) && d.createdAt().isBefore(cutoff) && (onlyStatus == null || onlyStatus.isBlank() || onlyStatus.equals(d.status())));
+            return before - rows.size();
+        }
+
         private static boolean has(String s) { return s != null && !s.isBlank(); }
     }
 }

@@ -40,6 +40,11 @@ public class HcmWave5Controller {
         return Data.mapOf("offer", number, "status", o.status(), "filename", "offer-" + number + ".pdf", "contentType", "application/pdf", "base64", java.util.Base64.getEncoder().encodeToString(pdf));
     }
 
+    /** Click-to-sign acceptance evidence of an offer, with the digest re-checked against the stored letter (A-602). */
+    @GetMapping("/offers/{number}/acceptance")
+    @RequirePermission("hcm.offer.read")
+    public Map<String, Object> offerAcceptance(@PathVariable("number") String number) { return recruiting.verifyAcceptance(number); }
+
     @PostMapping("/punches/to-timesheet")
     @RequirePermission("hcm.timesheet.submit")
     public Map<String, Object> punchesToTimesheet(@RequestBody Map<String, Object> body) {

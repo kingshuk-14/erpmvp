@@ -15,8 +15,11 @@ public interface LabourHoursApi {
      * @param hoursMilli hours times 1000.
      * @param grade the employee grade stamped on the timesheet when it was approved (blank for a sheet approved before grades were required: the consumer reports such hours as unrated and never guesses a grade).
      *              A grade is a key into the cost rates, not a pay rate.
+     * @param billable (A-1301, HCM-047) the billable flag of the timesheet line; null when the line carries none (a consumer never treats null as billable).
      */
-    record Entry(String employee, LocalDate date, String activity, long hoursMilli, String timesheet, String grade) {
-        public Entry(String employee, LocalDate date, String activity, long hoursMilli, String timesheet) { this(employee, date, activity, hoursMilli, timesheet, null); }
+    record Entry(String employee, LocalDate date, String activity, long hoursMilli, String timesheet, String grade, Boolean billable) {
+        public Entry(String employee, LocalDate date, String activity, long hoursMilli, String timesheet, String grade) { this(employee, date, activity, hoursMilli, timesheet, grade, null); }
+
+        public Entry(String employee, LocalDate date, String activity, long hoursMilli, String timesheet) { this(employee, date, activity, hoursMilli, timesheet, null, null); }
     }
 }

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, PageHeader } from '../components/ui.jsx';
+import { Card, PageHeader, TileGrid } from '../components/ui.jsx';
 import { KpiTile } from '../components/Kpi.jsx';
 import { ErrorState, NotConfigured, SkeletonBlock, EmptyState } from '../components/States.jsx';
 import { FilterBar } from '../components/Nav.jsx';
@@ -9,6 +9,8 @@ import Icon from '../components/Icon.jsx';
 import { useAuth } from '../platform/Auth.jsx';
 import { useQuery, invalidate } from '../api.js';
 import { dash, resetDashboardCache } from './data.js';
+import { settings } from '../docs/docApi.js';
+import { applyLayout, arrange, move, pickLayout, toLayout, toggle } from './layoutLogic.js';
 import { fiscalMonths, fiscalYearFor } from './transforms.js';
 import { todayISO } from '../modules/finance/dates.js';
 import { fyStart, fyEnd } from '../modules/finance/dates.js';
@@ -79,7 +81,7 @@ function CardWidget({ w, ctx }) {
   const nc = s.status === 'ready' ? w.notConfigured?.(s.data, ctx) : null;
   const empty = s.status === 'ready' && !nc && w.isEmpty?.(s.data, ctx);
   return (
-    <Card title={w.title} className={`widget span-${w.span ?? 2}`} right={w.to && <Link to={w.to} className="widget-link">{w.toLabel ?? 'Open'} <Icon name="arrow-right" size={14} /></Link>}>
+    <Card title={w.title} span={w.span ?? 2} right={w.to && <Link to={w.to}>{w.toLabel ?? 'Open'} <Icon name="arrow-right" size={14} /></Link>}>
       {s.status === 'loading' ? <SkeletonBlock lines={4} h={16} />
         : s.status === 'error' ? <ErrorState errors={errList(s.error)} title="Could not load" onRetry={s.retry} />
         : nc ? <NotConfigured title="Not configured" compact>{nc}</NotConfigured>
@@ -89,15 +91,56 @@ function CardWidget({ w, ctx }) {
   );
 }
 
+/** PLATFORM-103: arrange the tiles of one dashboard (show or hide, order). Saved per person as a LAYOUT setting; a publisher may save it for everybody. */
+function LayoutEditor({ dashboard, widgets, can, stored, onSaved }) {
+  const [entries, setEntries] = useState(() => arrange(widgets, stored?.data));
+  const [msg, setMsg] = useState('');
+  const storedKey = `${stored?.id ?? ''}-${stored?.updatedAt ?? ''}`;
+  useEffect(() => { setEntries(arrange(widgets, stored?.data)); }, [storedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async (shared) => {
+    setMsg('');
+    try { await settings.save('LAYOUT', dashboard, toLayout(dashboard, entries), shared); setMsg(shared ? 'Saved for everybody.' : 'Saved for you.'); onSaved(); }
+    catch (e) { setMsg(e.errors?.[0] ?? String(e)); }
+  };
+  const reset = async () => {
+    setMsg('');
+    try { if (stored?.mine) await settings.remove(stored.id); setEntries(arrange(widgets, null)); setMsg('Back to the standard arrangement.'); onSaved(); }
+    catch (e) { setMsg(e.errors?.[0] ?? String(e)); }
+  };
+  return (
+    <Card title="Arrange this dashboard">
+      <ul className="plain" aria-label="Dashboard tiles">
+        {entries.map((e, i) => (
+          <li key={e.id} className="actions">
+            <label className="inline"><input type="checkbox" checked={!e.hidden} aria-label={`Show ${e.title}`} onChange={() => setEntries(toggle(entries, e.id))} /> {e.title}</label>
+            <Button size="sm" disabled={i === 0} aria-label={`Move ${e.title} up`} onClick={() => setEntries(move(entries, e.id, -1))}>Up</Button>
+            <Button size="sm" disabled={i === entries.length - 1} aria-label={`Move ${e.title} down`} onClick={() => setEntries(move(entries, e.id, 1))}>Down</Button>
+          </li>
+        ))}
+      </ul>
+      <div className="actions">
+        <Button onClick={() => save(false)}>Save for me</Button>
+        {can('iam.setting.publish') && <Button onClick={() => save(true)}>Save for everybody</Button>}
+        <Button onClick={reset}>Reset to standard</Button>
+        {msg && <span role="status" className="small">{msg}</span>}
+      </div>
+    </Card>
+  );
+}
+
 export function DashboardPage({ title, subtitle, widgets, actions }) {
   const { ctx, companies, status, error, setCompany } = useDashboardContext();
-  const visible = widgets.filter((w) => !w.perm || ctx.can(w.perm));
-  const hidden = widgets.length - visible.length;
+  const [editing, setEditing] = useState(false);
+  const layouts = useQuery(() => settings.list('LAYOUT').catch(() => []), [editing]);
+  const stored = pickLayout(layouts.data, title);
+  const arranged = applyLayout(widgets, stored?.data);
+  const visible = arranged.filter((w) => !w.perm || ctx.can(w.perm));
+  const hidden = arranged.length - visible.length;
   const kpis = visible.filter((w) => w.kind === 'kpi'); const cards = visible.filter((w) => w.kind !== 'kpi');
   const refresh = useCallback(() => { resetDashboardCache(); invalidate(); }, []);
   return (
     <Ctx.Provider value={ctx}>
-      <PageHeader title={title} subtitle={subtitle} actions={<>{actions}<Button icon="refresh" size="sm" onClick={refresh}>Refresh</Button></>} />
+      <PageHeader title={title} subtitle={subtitle} actions={<>{actions}<Button size="sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? 'Close layout' : 'Arrange'}</Button><Button icon="refresh" size="sm" onClick={refresh}>Refresh</Button></>} />
       <FilterBar label="Dashboard filters">
         <label className="inline"><span className="muted">Company code</span>
           <select value={ctx.company} onChange={(e) => setCompany(e.target.value)} aria-label="Company code" disabled={companies.length < 2}>
@@ -105,13 +148,14 @@ export function DashboardPage({ title, subtitle, widgets, actions }) {
           </select></label>
         <span className="small muted">Financial year {ctx.fy}-{String((ctx.fy + 1) % 100).padStart(2, '0')} · as of {ctx.asOf} · amounts in {ctx.currency}</span>
       </FilterBar>
+      {editing && <LayoutEditor dashboard={title} widgets={widgets.filter((w) => !w.perm || ctx.can(w.perm))} can={ctx.can} stored={stored} onSaved={() => invalidate()} />}
       {status === 'loading' && <SkeletonBlock lines={4} h={22} />}
       {status === 'error' && <ErrorState errors={errList(error)} title="Cannot load companies" />}
       {status === 'none' && <NotConfigured title="Finance is not set up for any company code you may access">An administrator can switch it on under Admin Console, Finance setup. Dashboards need a company code.</NotConfigured>}
       {status === 'ready' && (
         <>
-          {kpis.length > 0 && <div className="kpi-grid">{kpis.map((w) => <KpiWidget key={`${w.id}-${ctx.company}`} w={w} ctx={ctx} />)}</div>}
-          <div className="widget-grid">{cards.map((w) => <CardWidget key={`${w.id}-${ctx.company}`} w={w} ctx={ctx} />)}</div>
+          {kpis.length > 0 && <TileGrid kind="stat" aria-label="Key figures" role="group">{kpis.map((w) => <KpiWidget key={`${w.id}-${ctx.company}`} w={w} ctx={ctx} />)}</TileGrid>}
+          <TileGrid kind="chart">{cards.map((w) => <CardWidget key={`${w.id}-${ctx.company}`} w={w} ctx={ctx} />)}</TileGrid>
           {hidden > 0 && <p className="small muted dash-hidden"><Icon name="lock" size={14} /> {hidden} tile{hidden === 1 ? ' is' : 's are'} hidden because your roles do not include the permission it needs.</p>}
           {visible.length === 0 && <EmptyState icon="lock" title="No tiles available">None of your roles may see the figures on this dashboard.</EmptyState>}
         </>

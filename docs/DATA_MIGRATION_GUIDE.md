@@ -30,6 +30,7 @@ Rules that hold for every importer:
 | 30 | Materials (`MATERIAL`) | masterdata | legacyId | `masterdata.import.run` | switches off |
 | 35 | Material valuation setup per plant (`MATERIAL_PLANT`) | mm | material, plant | `mm.material_plant.import` | none |
 | 40 | Chart of accounts (`GL_ACCOUNT`) | fi | code | `fi.account.import` | none (accounts are never deleted) |
+| 46 | TDS code, TAN and PAN of vendors and customers (`TDS_PARTY`) | fi | key | `fi.tdsparty.import` | switches assignments off |
 | 70 | Opening balances (`OPENING_BALANCE`) | fi | companyCode, postingDate, account | `fi.opening_balance.import` | reverses the documents |
 | 75 | Open items AP / AR (`OPEN_ITEM`) | fi | companyCode, kind, partner, documentNo | `fi.open_item.import` | reverses the documents |
 | 80 | Opening stock (`STOCK_OPENING`) | mm | material, plant, storageLocation, batch | `mm.stock_opening.import` | none |
@@ -40,10 +41,31 @@ A services firm usually skips `MATERIAL_PLANT` and `STOCK_OPENING` unless it sto
 ## 3. Finance cut-over in detail
 1. **Fiscal periods.** `FI_COMPANY` creates the fiscal periods from `firstFiscalYear`. Create them back to the **oldest open item** you will import: an open item is posted on its original document date so ageing is preserved, and posting needs an existing, open period.
 2. **Chart.** Load additional accounts with `GL_ACCOUNT` (6 digits, first digit 1-5, under an existing group account, with an Ind AS and a US GAAP reporting line). Create one **migration clearing account** (for example `329900`, equity, "Data migration clearing").
-3. **Opening balances** (`OPENING_BALANCE`): the legacy trial balance, one balanced document of type OPENING (numbers `OB...`) per company code and date. Debits must equal credits per company code and date; the ledger's own dry run reports the imbalance on the rows. **AR and AP control accounts are refused**: their balances arrive as open items so the sub-ledger and the ledger agree. Put the total of the open items on the clearing account in this file, with the opposite sign of what the open items import will use, so the clearing account nets to zero.
+3. **Opening balances** (`OPENING_BALANCE`): the legacy trial balance, one balanced document of type MIGRATION (numbers `MG...`; earlier loads keep type OPENING, `OB...`) per company code and date. Debits must equal credits per company code and date; the ledger's own dry run reports the imbalance on the rows. **AR and AP control accounts are refused**: their balances arrive as open items so the sub-ledger and the ledger agree. Put the total of the open items on the clearing account in this file, with the opposite sign of what the open items import will use, so the clearing account nets to zero.
 4. **Open items** (`OPEN_ITEM`): one row per open invoice (positive) or credit memo/advance (negative). Offset lines go to the clearing account. After both loads: the AR/AP control accounts equal the sum of the open items, the clearing account is zero, and the trial balance equals the legacy trial balance. Reconcile and have the finance lead sign the result (see the runbook).
 5. **Opening stock** (`STOCK_OPENING`, only if you hold stock) posts through the normal stock movement. The ledger side is the inventory-adjustment posting rule: its **GAIN** account receives the other side of the value. Point that account at the migration clearing account for the load (Account determination), then restore it. Each company/plant/location/date becomes one posted `INITIAL_STOCK` movement.
 6. Tax is entered, not calculated, and there is no GST e-invoicing or return filing (see `KNOWN_LIMITATIONS.md`): carry tax balances in the opening trial balance on the tax accounts.
+
+### 3a. Extract specifications (what the legacy export must contain)
+Every importer serves its own template (**Download template**, with or without an example row). The legacy side must deliver:
+| Extract | Load with | Notes |
+|---|---|---|
+| Customers with GSTIN | `BUSINESS_PARTNER` | optional columns `gstin` (shape and check character verified, stored as the tax id when `taxId` is empty) and `pan` (shape, and consistency with the PAN inside the GSTIN) |
+| Vendors with TAN and TDS code | `BUSINESS_PARTNER` then `TDS_PARTY` | the partner master has no TDS fields; `TDS_PARTY` takes party (number or legacy id), PAYABLE/RECEIVABLE, TDS code (the signed table must be loaded first, `TDSCODE`), validity, TAN, PAN, PAN furnished |
+| Employees with grade | `EMPLOYEE` | `grade` is an optional column |
+| Chart-of-accounts mapping | `GL_ACCOUNT`, and the `account` column of the reconciliation trial balance | legacy account to new account; several legacy accounts may map to one new account |
+| Trial balance | `OPENING_BALANCE` (and the reconciliation) | debit and credit columns are unsigned: a negative number is rejected with the reason |
+| Open AR / AP items | `OPEN_ITEM` | |
+| Fixed assets with acquisition date, cost, accumulated depreciation, WDV | reconciliation only | no asset importer (approval A-810): the opening asset balances are loaded with `OPENING_BALANCE` and the register is reconciled against them |
+| Open purchase orders, projects | not loadable | approval A-811: create them in the modules |
+Reject files: the error report of every batch lists each rejected row with its reasons (GSTIN, PAN, TAN, date range 1990 to 2100, currency code, sign, amounts, references). Identifier checks are shape checks only; no state or entity list is applied and registration is not verified.
+
+### 3b. Reconciliation and controller sign-off (Admin Console > Migration reconciliation)
+After the loads, run the reconciliation with the cut-over date and the legacy files (templates are on the page). It compares, with no tolerance, in minor units:
+1. the legacy trial balance with the ledger balance of every account at the cut-over date, with the difference per account and a status (OK, DIFFERENCE, NOT_IN_LEGACY, UNKNOWN_ACCOUNT, NOT_ASSIGNED);
+2. AR and AP: legacy total, ledger control accounts and sub-ledger open items (two differences are checked: ledger minus legacy and ledger minus sub-ledger);
+3. the legacy asset register with the ledger asset accounts (cost accounts debit, accumulated depreciation credit) and, when assets exist in the fixed-asset register, with that register.
+Rows that cannot be read go to a reject list with reasons and count as differences. The run is an immutable snapshot with a SHA-256 hash. The controller (permission `fi.migration_recon.signoff`, never your own run) signs the exact report by its hash; a run with differences needs a written explanation of at least 10 characters. A newer sign-off supersedes the older. The sign-off is audited and readable at `GET /api/fi/migration-recon/current?company=`. Nothing in the system blocks go-live without it: that gate is a business rule for the cut-over checklist.
 
 ## 4. What the dry run does not catch
 - Importers that create documents through the document engine (`MATERIAL_PLANT`, `STOCK_OPENING`, `EMPLOYEE`) validate field types, required fields, enum values, master-data references, org scope and permissions in the check. **Business-rule hooks of the module run at commit, not in the check** (for example the default price control, the manager-loop rule of HR, the cost-centre test of an employee beyond the importer's own check). A hook failure aborts that transaction (nothing of it survives) and the batch shows the reason; fix the file and commit again.

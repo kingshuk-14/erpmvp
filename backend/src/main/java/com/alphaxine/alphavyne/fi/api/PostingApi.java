@@ -21,7 +21,7 @@ public interface PostingApi {
     PostingPreview simulate(PostingRequest request);
 
     /**
-     * Posts ONE balanced opening-balance document (entry type OPENING, number prefix OB) with explicitly named accounts, for data migration at cut-over.
+     * Posts ONE balanced opening-balance document (entry type MIGRATION, number prefix MG) with explicitly named accounts, for data migration at cut-over.
      * This is the single exception to "business modules never name GL accounts": there is no business event behind an opening balance, only the
      * legacy ledger's balances. Lines on AP / AR reconciliation accounts must carry the business partner and create the open items. The document
      * is recorded in the source-document register under {@code sourceModule:sourceType:sourceId} (posted at most once) and can be reversed with

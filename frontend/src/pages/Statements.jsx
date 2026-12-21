@@ -3,7 +3,7 @@ import { useView } from '../modules/finance/hooks.jsx';
 import { api, useQuery } from '../api.js';
 import { FRAMEWORKS } from '../modules/finance/frameworks.js';
 import { fyLabel } from '../modules/finance/dates.js';
-import { PageHeader, Card, Amt, Badge, Async, Empty } from '../components/ui.jsx';
+import { PageHeader, Card, Amt, Badge, Async, Empty, StatusChip } from '../components/ui.jsx';
 
 function BalanceSheet({ bs, onDrill }) {
   const side = (blocks, total, label) => (
@@ -117,6 +117,7 @@ function CashFlow({ view }) {
   return (
     <Async q={q}>{(cf) => (
       <Card title={`Cash flow statement (indirect) ${cf.from ?? ''} to ${cf.to}`} right={<Badge tone={cf.reconciled ? 'green' : 'red'}>{cf.reconciled ? 'Reconciles to cash' : 'DOES NOT RECONCILE'}</Badge>}>
+        {cf.reviewLabel && <div className="alert amber" role="note" data-testid="cf-review-label"><StatusChip tone="warning">Not reviewed by a CA</StatusChip> {cf.reviewLabel}</div>}
         <table className="tbl stmt narrow" aria-label="Cash flow statement"><tbody>
           {section(cf, 'OPERATING', 'Operating activities', cf.operating)}
           {section(cf, 'INVESTING', 'Investing activities', cf.investing)}

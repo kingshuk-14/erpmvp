@@ -17,6 +17,11 @@ public final class FakeLogins implements LimitedAccounts {
         active.put(username, true);
     }
 
+    /** Logins whose initial password was replaced by the user (set by tests). */
+    public final java.util.Set<String> replaced = new java.util.LinkedHashSet<>();
+
+    @Override public boolean initialPasswordReplaced(String username) { return replaced.contains(username); }
+
     @Override public void setActive(String username, boolean on, String actor) {
         if (!roles.containsKey(username)) throw new PlatformException.NotFound("Login " + username);
         active.put(username, on);

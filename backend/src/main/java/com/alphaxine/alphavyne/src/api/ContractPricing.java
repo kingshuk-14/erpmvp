@@ -26,4 +26,7 @@ public interface ContractPricing {
 
     /** Marks open schedule lines as released to the purchase order {@code po}. Throws 409 for a line that is not open. Called by purchasing in the transaction that creates the order. */
     default void markScheduleReleased(String contract, List<Long> lineNos, String po, String actor) { throw new UnsupportedOperationException("Scheduling agreements are not supported by this implementation."); }
+
+    /** The value cap of the contract in minor units (wave B2, SRC-037); 0 when it has none or the contract controls are switched off. */
+    default long valueCap(String contract) { return 0; }
 }

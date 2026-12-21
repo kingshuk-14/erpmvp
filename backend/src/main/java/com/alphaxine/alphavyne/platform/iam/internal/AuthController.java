@@ -28,20 +28,27 @@ public class AuthController {
     public record ModeView(String mode, String issuer, String clientId, String scope, String acrValues) {}
 
     public record MeView(String userId, String username, String displayName, List<String> permissions,
-                         Map<String, List<String>> scopes, boolean adminConsole) {
-        static MeView of(Principal p) {
+                         Map<String, List<String>> scopes, boolean adminConsole, boolean passwordChangeRequired) {
+        static MeView of(Principal p) { return of(p, false); }
+
+        static MeView of(Principal p, boolean passwordChangeRequired) {
             Map<String, List<String>> sc = new TreeMap<>();
             p.scopes().forEach((k, v) -> sc.put(k, new TreeSet<>(v).stream().toList()));
             return new MeView(p.userId(), p.username(), p.displayName(), new TreeSet<>(p.permissions()).stream().toList(),
-                    sc, p.has(IamPermissions.ADMIN_CONSOLE));
+                    sc, p.has(IamPermissions.ADMIN_CONSOLE), passwordChangeRequired);
         }
     }
 
     /** Either a session (token + user) or an MFA challenge (mfaRequired, mfaToken, enrolmentRequired). */
     public record LoginResponse(String token, long expiresAt, MeView user, boolean mfaRequired, String mfaToken, boolean enrolmentRequired) {
-        static LoginResponse of(IamService.LoginResult r) {
-            return r.mfaRequired() ? new LoginResponse(null, 0, null, true, r.mfaToken(), r.enrolmentRequired())
-                    : new LoginResponse(r.token(), r.expiresAt(), MeView.of(r.principal()), false, null, false);
+        static LoginResponse of(IamService.LoginResult r) { return of(r, false); }
+
+        static LoginResponse of(IamService.LoginResult r, boolean passwordChangeRequired) {
+            if (r.mfaRequired()) return new LoginResponse(null, 0, null, true, r.mfaToken(), r.enrolmentRequired());
+            // A-820: while the password must be changed the session shows no permission and the UI shows only the change-password screen
+            Principal p = r.principal();
+            if (passwordChangeRequired) p = new Principal(p.userId(), p.username(), p.displayName(), java.util.Set.of(), java.util.Map.of());
+            return new LoginResponse(r.token(), r.expiresAt(), MeView.of(p, passwordChangeRequired), false, null, false);
         }
     }
 
@@ -74,7 +81,7 @@ public class AuthController {
     @PublicEndpoint
     public LoginResponse login(@RequestBody LoginRequest req) {
         if (req == null) throw new PlatformException.BadRequest("Missing body.");
-        return LoginResponse.of(iam.login(req.username(), req.password()));
+        return respond(iam.login(req.username(), req.password()));
     }
 
     @PostMapping("/mfa/enrol")
@@ -85,12 +92,14 @@ public class AuthController {
     @PublicEndpoint
     public MfaConfirmResponse mfaConfirm(@RequestBody MfaCodeRequest r) {
         MfaService.Confirmed c = mfa.confirmEnrol(r.mfaToken(), r.code());
-        return new MfaConfirmResponse(c.recoveryCodes(), LoginResponse.of(c.login()));
+        return new MfaConfirmResponse(c.recoveryCodes(), respond(c.login()));
     }
 
     @PostMapping("/mfa/verify")
     @PublicEndpoint
-    public LoginResponse mfaVerify(@RequestBody MfaVerifyRequest r) { return LoginResponse.of(mfa.verify(r.mfaToken(), r.code(), r.recoveryCode())); }
+    public LoginResponse mfaVerify(@RequestBody MfaVerifyRequest r) { return respond(mfa.verify(r.mfaToken(), r.code(), r.recoveryCode())); }
+
+    private LoginResponse respond(IamService.LoginResult r) { return LoginResponse.of(r, !r.mfaRequired() && iam.passwordChangeRequired(r.principal().userId())); }
 
     @GetMapping("/mfa/status")
     @RequireAuthenticated
@@ -105,7 +114,13 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@RequestBody ChangePasswordRequest r) { iam.changePassword(CurrentUser.require().userId(), r.currentPassword(), r.newPassword()); }
 
+    /** Ends this session on the server (when session tracking is on); the browser then drops its token. */
+    @PostMapping("/logout")
+    @RequireAuthenticated
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout() { iam.logout(CurrentUser.require().username()); }
+
     @GetMapping("/me")
     @RequireAuthenticated
-    public MeView me() { return MeView.of(CurrentUser.require()); }
+    public MeView me() { return MeView.of(CurrentUser.require(), iam.passwordChangeRequired(CurrentUser.require().userId())); }
 }

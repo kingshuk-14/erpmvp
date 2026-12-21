@@ -45,5 +45,8 @@ public class InMemorySecurityStore implements SecurityStore {
         return h.subList(0, Math.min(limit, h.size()));
     }
     @Override public synchronized void addPasswordHistory(String id, String hash, Instant at) { history.computeIfAbsent(id, k -> new ArrayList<>()).add(hash); lastChange.put(id, at); }
+    private final java.util.Set<String> mustChange = new java.util.HashSet<>();
+    @Override public synchronized boolean passwordMustChange(String id) { return mustChange.contains(id); }
+    @Override public synchronized void setPasswordMustChange(String id, boolean v) { if (v) mustChange.add(id); else mustChange.remove(id); }
     @Override public synchronized Optional<Instant> lastPasswordChange(String id) { return Optional.ofNullable(lastChange.get(id)); }
 }

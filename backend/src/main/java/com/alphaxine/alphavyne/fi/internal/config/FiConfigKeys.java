@@ -15,11 +15,18 @@ public class FiConfigKeys implements ConfigKeyProvider {
     public static final String MIN_PAYMENT = "fi.ap.min_payment_amount";
     public static final String AR_AUTO_APPLY = "fi.ar.auto_apply";
     public static final String BANK_MATCH_DAYS = "fi.bank.match_days";
+    public static final String TREASURY_COMMITMENTS = "fi.treasury.include_commitments";
     public static final String MAKER_CHECKER = "fi.journal.maker_checker";
+    public static final String ALLOW_UNSIGNED_RATES = "fi.asset.allow_unsigned_rates";
+    public static final String GO_LIVE_GATE = "fi.migration.go_live_gate";
 
     @Override
     public List<ConfigKeySpec> keys() {
-        return List.of(new ConfigKeySpec(DEPRECIATION_START, ConfigKeySpec.ValueType.STRING,
+        return List.of(new ConfigKeySpec(ALLOW_UNSIGNED_RATES, ConfigKeySpec.ValueType.BOOLEAN,
+                "Fixed assets (A-13): allow a depreciation run and the ASSET_OPENING importer to use an asset-class row whose sign-off (name, membership number, date) is blank. Default FALSE: the table is refused until the CA signs it. Only a dev or demo environment may set it true.", false),
+                new ConfigKeySpec(GO_LIVE_GATE, ConfigKeySpec.ValueType.BOOLEAN,
+                "Data migration go-live gate (A-812), per company code or for all: when on, no posting is accepted in a company code until its opening-balance reconciliation run is signed off (a run with differences needs a written explanation and a second signer with fi.migration_recon.signoff_difference). Off by default in dev and demo; a non-dev profile refuses to start with it off.", false),
+                new ConfigKeySpec(DEPRECIATION_START, ConfigKeySpec.ValueType.STRING,
                 "First month of depreciation: ACQUISITION_MONTH (full month of acquisition) or NEXT_MONTH. Company accounting policy.", "ACQUISITION_MONTH"),
                 new ConfigKeySpec(PAYMENT_TERMS_DAYS, ConfigKeySpec.ValueType.NUMBER,
                         "Days from the invoice date to the due date of a vendor invoice in the payment run (one term for all vendors; per-vendor terms are not modelled yet).", "30"),
@@ -31,6 +38,8 @@ public class FiConfigKeys implements ConfigKeyProvider {
                         "Allow a posted customer receipt to be applied without review when one high-confidence rule-based proposal (exact amount or the invoice number named in the remittance text) covers exactly the unapplied amount. Off by default.", "false"),
                 new ConfigKeySpec(BANK_MATCH_DAYS, ConfigKeySpec.ValueType.NUMBER,
                         "Bank reconciliation: how many days a statement line may differ from the posting date of a receipt or payment and still be matched automatically by amount.", "7"),
+                new ConfigKeySpec(TREASURY_COMMITMENTS, ConfigKeySpec.ValueType.BOOLEAN,
+                        "Treasury cash forecast: also forecast open commitments that are not vendor items yet (released purchase orders, at delivery date plus the payable terms). Read-only: nothing is posted. On by default; switch off to forecast from open customer and vendor items only.", true),
                 new ConfigKeySpec(MAKER_CHECKER, ConfigKeySpec.ValueType.BOOLEAN,
                         "Maker-checker for manual postings: when on, a company's manual journal posting and reversal go through a parked journal that a second person posts; the direct posting endpoints are refused. Off by default (the parked journal can always be used).", "false"),
                 new ConfigKeySpec(com.alphaxine.alphavyne.fi.api.FiTax.CFG_ENGINE, ConfigKeySpec.ValueType.BOOLEAN,
@@ -51,7 +60,7 @@ public class FiConfigKeys implements ConfigKeyProvider {
                 new ConfigKeySpec(FiTds.CFG_TOL_BP, ConfigKeySpec.ValueType.NUMBER,
                         "TDS: relative tolerance in basis points of the invoice residual (the greater of the two tolerances applies).", 10L),
                 new ConfigKeySpec(FiTds.CFG_HIGHER_RATE_NO_PAN_BP, ConfigKeySpec.ValueType.NUMBER,
-                        "TDS payable: the rate in basis points to withhold when the payee has not furnished a PAN. UNSET (default) means refuse to deduct and raise an exception. Never defaults to the normal rate. The figure is a rate the chartered accountant supplies (approval A-720).", null),
+                        "TDS payable: the rate in basis points withheld when the payee has no valid PAN on the vendor master (format and holder letter checked; a PAN that fails the check counts as absent). The payment is NOT refused and the run is not blocked: the vendor is paid net of the withholding and Finance gets an exception to chase the PAN. Configuration row with the value 2000 (20%), s.397(2), signed by the CA on 2026-12-08 (A-720); if the row is cleared the engine refuses instead of using the normal rate.", 2000L),
                 new ConfigKeySpec(FiTds.CFG_AUTO_WRITEOFF, ConfigKeySpec.ValueType.BOOLEAN,
                         "MUST STAY FALSE. Automatic write-off of a short payment is not supported; if this is switched on, TDS handling and write-offs refuse to run until it is switched off again.", false),
                 new ConfigKeySpec(FiTds.CFG_RECON_TOLERANCE, ConfigKeySpec.ValueType.NUMBER,

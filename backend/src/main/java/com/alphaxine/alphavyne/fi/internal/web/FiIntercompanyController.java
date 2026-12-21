@@ -16,13 +16,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class FiIntercompanyController {
     private final IntercompanyService ic;
     private final DocEngine engine;
+    private final com.alphaxine.alphavyne.fi.internal.service.FiConsolidationService extended;
 
-    public FiIntercompanyController(IntercompanyService ic, DocEngine engine) { this.ic = ic; this.engine = engine; }
+    public FiIntercompanyController(IntercompanyService ic, DocEngine engine, com.alphaxine.alphavyne.fi.internal.service.FiConsolidationService extended) { this.ic = ic; this.engine = engine; this.extended = extended; }
 
     @GetMapping("/{run}/trial-balance")
     @RequirePermission("fi.icelim.read")
     public Map<String, Object> trialBalance(@PathVariable("run") String run) {
         engine.get("fi", "ICELIM", run, CurrentUser.require());
         return ic.consolidatedTrialBalance(run);
+    }
+
+    /** FI-141: the run's trial balance with the rule-based eliminations (income against expense, investment against equity). Report only. */
+    @GetMapping("/{run}/extended")
+    @RequirePermission(com.alphaxine.alphavyne.fi.api.FiW3Group.P_ELIM_REPORT)
+    public Map<String, Object> extended(@PathVariable("run") String run) {
+        engine.get("fi", "ICELIM", run, CurrentUser.require());
+        return extended.extended(run);
     }
 }

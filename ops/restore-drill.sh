@@ -2,7 +2,7 @@
 # Restore drill on a real PostgreSQL: fills a scratch database with real application data, backs it up with ops/backup.sh, restores it with ops/restore.sh
 # into a second database, and proves the result (row counts, ledger hash chain, immutability triggers, object round trip, demo removal by baseline restore).
 #
-#   OUT=/tmp/avb backend/dev-harness/build.sh && OUT=/tmp/avb DB_SUFFIX=x ops/restore-drill.sh
+#   OUT=/tmp/avb backend/standin/build.sh && OUT=/tmp/avb DB_SUFFIX=x ops/restore-drill.sh
 #
 # Needs psql / pg_dump / pg_restore 16, a server you may create databases on (PG* variables), JDK 21. The data is produced by the migration framework and the
 # Finance importers running on the real Jdbc stores (backend/db-tests/pg-stores.sh, class PostgresMigrationTest): an opening balance, open items, reversals, partners.

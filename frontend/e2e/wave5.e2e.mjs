@@ -1,4 +1,4 @@
-// Browser end-to-end of wave 5 (operations close): PP planning depth (lead times, horizon, master schedule, calendar, labour limits, backward scheduling, sequencing) and the other wave 5 screens. Run against the dev harness (restart it first):
+// Browser end-to-end of wave 5 (operations close): PP planning depth (lead times, horizon, master schedule, calendar, labour limits, backward scheduling, sequencing) and the other wave 5 screens. Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node wave5.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

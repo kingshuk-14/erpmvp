@@ -53,6 +53,7 @@ public class PurchasingFlows {
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("material", l.get("material")); o.put("qty", l.get("qty")); o.put("uom", l.get("uom")); o.put("unitPrice", price);
             if (l.get("requiredDate") != null) o.put("deliveryDate", l.get("requiredDate"));
+            for (String k : List.of("costObjectType", "costObject", "wbs", "internalOrder")) if (l.get(k) != null) o.put(k, l.get(k));   // wave W1: the requisition's cost object follows the line into the order, so the commitment does not vanish at conversion
             lines.add(o);
         }
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
@@ -126,18 +127,20 @@ public class PurchasingFlows {
     @Transactional
     public Doc createReceiptFromOrder(String poNumber, String storageLocation, Principal by) {
         Doc po = engine.get("mm", MmDocTypes.PO, poNumber, by);
-        if (storageLocation == null || storageLocation.isBlank()) throw new PlatformException.Invalid("Choose the storage location the goods go to.");
+        boolean blank = storageLocation == null || storageLocation.isBlank(), stock = false;
         List<Map<String, Object>> lines = new ArrayList<>();
         for (Map<String, Object> l : Data.lines(po.data())) {
             long open = Qty.milli(l, "qty") - Data.lng(l, "receivedMilli");
             if (open <= 0) continue;
+            if (!ServiceAccrual.isService(l)) stock = true;
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("poLine", Data.lng(l, "lineNo")); o.put("qty", Qty.of(open));
             lines.add(o);
         }
         if (lines.isEmpty()) throw new PlatformException.Conflict("Nothing is open on purchase order " + po.number() + ".");
+        if (blank && stock) throw new PlatformException.Invalid("Choose the storage location the goods go to.");   // A-766: optional only when every open line is a service
         Map<String, Object> h = new LinkedHashMap<>();
-        h.put("companyCode", po.companyCode()); h.put("plant", Data.str(po.data(), "plant")); h.put("storageLocation", storageLocation); h.put("po", po.number()); h.put("docDate", LocalDate.now(clock).toString());
+        h.put("companyCode", po.companyCode()); h.put("plant", Data.str(po.data(), "plant")); if (!blank) h.put("storageLocation", storageLocation); h.put("po", po.number()); h.put("docDate", LocalDate.now(clock).toString());
         return engine.create("mm", MmDocTypes.GR, h, lines, by);
     }
 

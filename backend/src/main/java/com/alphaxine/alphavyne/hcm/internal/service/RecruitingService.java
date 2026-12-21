@@ -86,6 +86,7 @@ public class RecruitingService implements KindService {
 
     long hires(String requisition) { return core.byField(APPLICATION, "requisition", requisition).stream().filter(a -> "HIRED".equals(a.status())).count(); }
 
+    @SuppressWarnings("unchecked")
     private Doc requisitionAct(Doc d, String action, Map<String, Object> p, Principal by) {
         switch (action) {
             case "approve": {
@@ -116,6 +117,19 @@ public class RecruitingService implements KindService {
                 String ext = !external ? "NOT_APPLICABLE" : !kept.isEmpty() ? "NOT_TRANSMITTED (" + String.join(", ", kept) + " recorded as outbound requests; no job-board or social integration, approvals A-22 and A-600)"
                         : !sent.isEmpty() ? "SENT (" + String.join(", ", sent) + ")" : "NOT_TRANSMITTED (no job-board or social channel chosen; the hosted career site shows the job once the site is published; approval A-22)";
                 return d.put("channels", String.join(", ", ch)).put("postedOn", core.today().toString()).put("externalPublishing", ext);
+            }
+            case "recordposting": {
+                String url = Data.str(p, "url");
+                if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) throw new PlatformException.Invalid("The posting URL must start with http:// or https://.");
+                long cost = p.get("cost") == null ? 0 : Data.lng(p, "cost");
+                if (cost < 0) throw new PlatformException.Invalid("The posting cost cannot be negative.");
+                List<Object> all = new ArrayList<>();
+                Object prev = d.data().get("manualPostings");
+                if (prev instanceof List<?> l) all.addAll(l);
+                all.add(Data.mapOf("board", Data.str(p, "board"), "url", url, "cost", cost, "postedOn", Data.str(p, "postedOn") == null ? core.today().toString() : Data.str(p, "postedOn"), "recordedBy", by.username()));
+                long total = 0;
+                for (Object o : all) total += Data.lng((Map<String, Object>) o, "cost");
+                return d.put("manualPostings", all).put("manualPostingCost", total);
             }
             default: return d;
         }
@@ -309,15 +323,53 @@ public class RecruitingService implements KindService {
                 if (by.username().equals(d.createdBy())) throw new PlatformException.Forbidden("The person who prepared the offer cannot approve it.");
                 return d.put("approvedBy", by.username());
             case "reject": return d.put("sendBackReason", Data.str(p, "reason"));
-            case "send": return d.put("letter", letter(d)).put("sentOn", core.today().toString());
+            case "send": {
+                String text = letter(d);
+                if (!core.channelLive("EMAIL")) return d.put("letter", text).put("letterSha256", sha256(text)).put("sentOn", core.today().toString());   // channel off: the letter is generated and handed over by hand, as before
+                Doc app = core.store().find(APPLICATION, Data.str(d.data(), "application")).orElseThrow(), cand = core.store().find(CANDIDATE, Data.str(app.data(), "candidate")).orElseThrow();
+                String email = Data.str(cand.data(), "email");
+                if (email == null || email.isBlank()) throw new PlatformException.Invalid("The candidate has no e-mail address; add it before sending the offer.");
+                Doc out = core.dispatch("EMAIL", "Offer of employment " + d.number(), text, email, OFFER, d.number(), by.username());
+                if (!"SENT".equals(Data.str(out.data(), "delivery")))
+                    throw new PlatformException.Conflict("The offer was not e-mailed (" + Data.str(out.data(), "result") + "). It stays Approved. The failure is in the mail delivery log (Admin Console); send again once it is fixed.");
+                return d.put("letter", text).put("letterSha256", sha256(text)).put("sentOn", core.today().toString()).put("emailedTo", email);
+            }
             case "accept": {
                 LocalDate on = HcmCore.date(Data.str(p, "acceptedOn"));
                 if (on.isAfter(LocalDate.parse(Data.str(d.data(), "expiryDate")))) throw new PlatformException.Conflict("The offer expired on " + Data.str(d.data(), "expiryDate") + ".");
-                return d.put("acceptedOn", on.toString());
+                String signed = Data.str(p, "signedName") == null ? "" : Data.str(p, "signedName").trim();
+                if (signed.isEmpty()) throw new PlatformException.Invalid(List.of("Click to sign needs the typed name of the candidate."));
+                String letterText = Data.str(d.data(), "letter") == null ? letter(d) : Data.str(d.data(), "letter");
+                Map<String, Object> ev = Data.mapOf("method", "CLICK_TO_SIGN", "signedName", signed, "recordedBy", by.username(), "recordedAt", java.time.Instant.now().toString(),
+                        "letterSha256", sha256(letterText), "label", ACCEPTANCE_LABEL);
+                return d.put("acceptedOn", on.toString()).put("acceptance", ev);
             }
             case "decline": return d.put("declineReason", Data.str(p, "reason") == null ? "" : Data.str(p, "reason"));
             default: return d;
         }
+    }
+
+    public static final String ACCEPTANCE_LABEL = "Click-to-sign acceptance recorded as evidence: typed name, signed-in user, time and SHA-256 of the letter text. Not a qualified electronic signature; Legal confirms enforceability and stamp duty (A-602, A-26, Q-LGL-03).";
+
+    static String sha256(String text) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (byte x : h) b.append(String.format("%02x", x));
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    /** Re-checks the stored acceptance evidence: the letter kept on the offer still hashes to the digest recorded when it was accepted. */
+    public Map<String, Object> verifyAcceptance(String number) {
+        Doc o = core.store().find("OFFER", number).orElseThrow(() -> new PlatformException.NotFound("Offer " + number + " not found."));
+        Object ev = o.data().get("acceptance");
+        if (!(ev instanceof Map<?, ?> m)) return Data.mapOf("offer", number, "status", o.status(), "evidence", false, "label", ACCEPTANCE_LABEL);
+        String letterText = Data.str(o.data(), "letter");
+        String now = letterText == null ? null : sha256(letterText);
+        boolean ok = now != null && now.equals(String.valueOf(m.get("letterSha256")));
+        return Data.mapOf("offer", number, "status", o.status(), "evidence", true, "signedName", m.get("signedName"), "recordedBy", m.get("recordedBy"), "recordedAt", m.get("recordedAt"),
+                "recordedDigest", m.get("letterSha256"), "currentDigest", now, "digestMatches", ok, "label", ACCEPTANCE_LABEL);
     }
 
     /** Text of the offer letter from the configured template (placeholder wording by default). No PDF, no e-signature (A-22). */

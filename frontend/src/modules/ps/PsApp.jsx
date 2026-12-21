@@ -4,16 +4,34 @@ import { Async, Card, Empty, PageHeader } from '../../components/ui.jsx';
 import { useQuery } from '../../api.js';
 import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
 import { Feedback, useAction } from '../../admin/common.jsx';
+import { a1Page } from '../a1/A1Reports.jsx';
 import ModuleShell from '../../docs/ModuleShell.jsx';
 import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { ps } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
 import { NetworkImport, Resources, networkExtras } from './Network.jsx';
 import { WipReport } from './Wip.jsx';
+import { MarginReport, ProjectA1Extras } from './PsA1.jsx';
 import { LABOUR_STATUS, hasUnrated, hoursText, statusCounts } from './labour.js';
+import { w3pActionPage } from '../w3/copsActions.jsx';
 
+const Utilisation = a1Page('utilisation');
+const PsBacklog = a1Page('ps-backlog'), PsResourceFinder = a1Page('ps-resource-finder'), PsBudgetYear = a1Page('ps-budget-year'), PsMspExport = a1Page('ps-msp-export');
+const PsAssignments = a1Page('ps-assignments'), PsOverAllocated = a1Page('ps-over-allocated'), PsContractLink = a1Page('ps-contract-link'), PsWbsDocuments = a1Page('ps-wbs-documents'), PsNetworkCost = a1Page('ps-network-cost'), PsInterest = a1Page('ps-interest'), PsOrderBacklog = a1Page('ps-order-backlog'), PsRebillable = a1Page('ps-rebillable'), PsMaterialReqs = a1Page('ps-material-reqs');
+const PsSettlementReport = a1Page('ps-settlement-report'), PsOverheadPreview = a1Page('ps-overhead-preview'), PsCrossRecharge = a1Page('ps-cross-recharge'), PsFxResult = a1Page('ps-fx-result'), PsCrossRechargeDraft = w3pActionPage('ps-cross-recharge-draft');
+const PsStatus = a1Page('ps-status'), PsProgramme = a1Page('ps-programme'), PsVersionCompare = a1Page('ps-version-compare');
+const PsForecast = a1Page('ps-forecast'), PsDates = a1Page('ps-dates'), PsProgress = a1Page('ps-progress'), PsClosing = a1Page('ps-closing'), PsDue = a1Page('ps-due');
+const BillingPreview = a1Page('billing-preview'), BillingReconciliation = a1Page('billing-reconciliation'), ResultsAnalysis = a1Page('results-analysis'), RevenueRollForward = a1Page('revenue-roll-forward');
 const NAV = [
   ['/ps/portfolio', 'Portfolio', 'ps.portfolio.read'],
+  ['/ps/settlement-report', 'Settlement of a project', 'ps.settlementreport.read'],
+  ['/ps/pssettlement', 'Project settlements', 'ps.pssettlement.read'],
+  ['/ps/overhead-preview', 'Project overhead to charge', 'ps.overhead.read'],
+  ['/ps/ps_overhead', 'Project overhead runs', 'ps.ps_overhead.read'],
+  ['/ps/cross-recharge', 'Labour of other companies', 'ps.crossrecharge.read'],
+  ['/ps/cross-recharge-draft', 'Draft recharges from labour', 'ps.crossrecharge.draft'],
+  ['/ps/fx-result', 'Project result in a second currency', 'ps.fxmargin.read'],
+  ['/ps/utilisation', 'Resource utilisation', 'ps.utilisation.read'],
   ['/ps/cost-centres', 'Budget by cost centre', 'ps.budget.read'],
   ['/ps/pstemplate', 'Project templates', 'ps.pstemplate.read'],
   ['/ps/project', 'Projects', 'ps.project.read'],
@@ -24,8 +42,47 @@ const NAV = [
   ['/ps/resources', 'Resource loading', 'ps.network.analyse'],
   ['/ps/wip', 'Unbilled revenue (WIP)', 'ps.wip.read'],
   ['/ps/billplan', 'Billing plans', 'ps.billplan.read'],
+  ['/ps/svcplan', 'Service billing plans', 'ps.svcplan.read'],
+  ['/ps/billing-preview', 'Billing run preview', 'ps.billrun.read'],
+  ['/ps/billrun', 'Billing runs', 'ps.billrun.read'],
+  ['/ps/billing-reconciliation', 'Billing reconciliation', 'ps.billrun.read'],
+  ['/ps/revcontract', 'Revenue contracts', 'ps.revcontract.read'],
+  ['/ps/results-analysis', 'Results analysis', 'ps.rarun.read'],
+  ['/ps/rarun', 'Results analysis runs', 'ps.rarun.read'],
+  ['/ps/revenue-roll-forward', 'Contract asset/liability roll-forward', 'ps.rarun.read'],
   ['/ps/changeorder', 'Change orders', 'ps.changeorder.read'],
   ['/ps/gatereview', 'Stage-gate reviews', 'ps.gatereview.read'],
+  ['/ps/psmember', 'Project team', 'ps.psmember.read'],
+  ['/ps/psplan', 'Project plans', 'ps.psplan.read'],
+  ['/ps/psbudget', 'Budget documents', 'ps.psbudget.read'],
+  ['/ps/psrecon', 'Reconciliation runs', 'ps.psrecon.read'],
+  ['/ps/margin', 'Project margin', 'ps.margin.read'],
+  ['/ps/forecast', 'Forecast to complete', 'ps.forecast.read'],
+  ['/ps/psforecast', 'Forecast documents', 'ps.psforecast.read'],
+  ['/ps/dates', 'Dates and slip', 'ps.dates.read'],
+  ['/ps/progress-measurement', 'Progress by method', 'ps.progressmeasure.read'],
+  ['/ps/psactalloc', 'Activity and overhead allocation', 'ps.psactalloc.read'],
+  ['/ps/pspartner', 'Project partners', 'ps.pspartner.read'],
+  ['/ps/closing', 'Closing cockpit', 'ps.closing.read'],
+  ['/ps/psperiodrun', 'Period runs', 'ps.psperiodrun.read'],
+  ['/ps/due-list', 'Due list', 'ps.duelist.read'],
+  ['/ps/status-report', 'Status report', 'ps.statusreport.read'],
+  ['/ps/backlog', 'Contract backlog', 'ps.backlog.read'],
+  ['/ps/assignments', 'Assignments and rates', 'ps.assignmentreport.read'],
+  ['/ps/over-allocated', 'Over-allocated employees', 'ps.assignmentreport.read'],
+  ['/ps/contract-link', 'Contract against billing plan', 'ps.contractlink.read'],
+  ['/ps/wbs-documents', 'Project documents', 'ps.wbsdocuments.read'],
+  ['/ps/network-cost', 'Network cost by type', 'ps.networkcost.read'],
+  ['/ps/interest', 'Interest on funded cost', 'ps.projectinterest.read'],
+  ['/ps/material-reqs', 'Material requirements', 'ps.materialreqs.read'],
+  ['/ps/rebillable', 'Re-billable expenses', 'ps.rebillable.read'],
+  ['/ps/order-backlog', 'Sales orders by project', 'ps.orderbacklog.read'],
+  ['/ps/resource-finder', 'Resource finder', 'ps.resourcefinder.read'],
+  ['/ps/pscontract', 'Customer contracts', 'ps.pscontract.read'],
+  ['/ps/budget-year', 'Budget by fiscal year', 'ps.budgetyear.read'],
+  ['/ps/export-msp', 'Export schedule (MSP XML)', 'ps.projectexport.read'],
+  ['/ps/programme', 'Programme roll-up', 'ps.programme.read'],
+  ['/ps/version-compare', 'Version comparison', 'ps.psversion.compare'],
 ];
 const R = '/ps';
 const money = (v) => showValue({ type: 'MONEY' }, v);
@@ -120,6 +177,7 @@ function LabourExtras({ doc }) {
       <Async q={q}>{(r) => !r ? null : (
         <>
           <p role="status" data-testid="labour-summary">{hoursText(r.totalHoursMilli)} hour(s) charged to this project: ready to book {money(r.bookableCost)}, already booked {money(r.bookedCost)}, valued at bill rate {money(r.bookableBillValue)}. {statusCounts(r.lines).map(([s, n]) => `${n} ${s}`).join(', ')}</p>
+          {(r.warnings ?? []).map((w, i) => <p key={i} role="alert" data-testid="labour-unallocated"><strong>Warning:</strong> {w}</p>)}
           {hasUnrated(r) && <p role="alert" data-testid="labour-unrated">{hoursText(r.unratedHoursMilli)} hour(s) could not be costed (no grade or no cost rate on the work date). They are not in any figure above and are never costed at zero: fix the grade or add the rate under Admin Console, Controlling, Cost rates.</p>}
           {r.lines.length === 0 ? <p>No approved timesheet hours name this project (the activity is the project number, optionally followed by /WBS element).</p> : (
             <table className="tbl compact" aria-label="Labour lines"><thead><tr><th>Timesheet</th><th>Employee</th><th>Grade</th><th>Date</th><th>WBS</th><th className="r">Hours</th><th>Rate</th><th className="r">Cost</th><th>Status</th></tr></thead>
@@ -229,7 +287,7 @@ function Portfolio() {
 }
 
 const extras = (doc, type) => {
-  if (type.kind === 'PROJECT') return <><BudgetExtras doc={doc} /><LabourExtras doc={doc} /><ReconcileExtras doc={doc} /><EvmExtras doc={doc} /><GateExtras doc={doc} /></>;
+  if (type.kind === 'PROJECT') return <><BudgetExtras doc={doc} /><LabourExtras doc={doc} /><ReconcileExtras doc={doc} /><EvmExtras doc={doc} /><GateExtras doc={doc} /><ProjectA1Extras doc={doc} /></>;
   if (type.kind === 'PSNETWORK') return networkExtras(doc);
   if (type.kind === 'PSTEMPLATE') return <TemplateExtras doc={doc} />;
   if (type.kind === 'BILLPLAN') return <PlanExtras doc={doc} />;
@@ -243,10 +301,42 @@ export default function PsApp() {
         <Route element={<ModuleShell title="Project System (PS)" tag="Projects, WBS budgets, cost bookings" nav={NAV} />}>
           <Route index element={<Navigate to="project" replace />} />
           <Route path="portfolio" element={<Portfolio />} />
+          <Route path="settlement-report" element={<PsSettlementReport />} />
+          <Route path="overhead-preview" element={<PsOverheadPreview />} />
+          <Route path="cross-recharge" element={<PsCrossRecharge />} />
+          <Route path="cross-recharge-draft" element={<PsCrossRechargeDraft />} />
+          <Route path="fx-result" element={<PsFxResult />} />
           <Route path="cost-centres" element={<CostCentreView />} />
           <Route path="network-import" element={<NetworkImport />} />
           <Route path="resources" element={<Resources />} />
           <Route path="wip" element={<WipReport />} />
+          <Route path="utilisation" element={<Utilisation />} />
+          <Route path="billing-preview" element={<BillingPreview />} />
+          <Route path="billing-reconciliation" element={<BillingReconciliation />} />
+          <Route path="results-analysis" element={<ResultsAnalysis />} />
+          <Route path="revenue-roll-forward" element={<RevenueRollForward />} />
+          <Route path="margin" element={<MarginReport />} />
+          <Route path="forecast" element={<PsForecast />} />
+          <Route path="dates" element={<PsDates />} />
+          <Route path="progress-measurement" element={<PsProgress />} />
+          <Route path="closing" element={<PsClosing />} />
+          <Route path="due-list" element={<PsDue />} />
+          <Route path="status-report" element={<PsStatus />} />
+          <Route path="backlog" element={<PsBacklog />} />
+          <Route path="assignments" element={<PsAssignments />} />
+          <Route path="over-allocated" element={<PsOverAllocated />} />
+          <Route path="contract-link" element={<PsContractLink />} />
+          <Route path="wbs-documents" element={<PsWbsDocuments />} />
+          <Route path="network-cost" element={<PsNetworkCost />} />
+          <Route path="interest" element={<PsInterest />} />
+          <Route path="order-backlog" element={<PsOrderBacklog />} />
+          <Route path="rebillable" element={<PsRebillable />} />
+          <Route path="material-reqs" element={<PsMaterialReqs />} />
+          <Route path="resource-finder" element={<PsResourceFinder />} />
+          <Route path="budget-year" element={<PsBudgetYear />} />
+          <Route path="export-msp" element={<PsMspExport />} />
+          <Route path="programme" element={<PsProgramme />} />
+          <Route path="version-compare" element={<PsVersionCompare />} />
           <Route path=":kind" element={<DocList module="ps" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="ps" route={R} defaults={() => ({ companyCode: '1000', currency: 'INR', postingDate: today(), startDate: today() })} />} />
           <Route path=":kind/:number" element={<DocDetail module="ps" route={R} extras={extras} />} />

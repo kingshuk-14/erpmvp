@@ -55,11 +55,24 @@ public class WmDocTypes implements DocTypeProvider {
                 .field(new Field("outboundRef", "Outbound delivery or order", Type.TEXT, true)).field(new Field("note", "Note", Type.TEXT, false))
                 .transition(new Transition("allocate", "Allocate (replaces putaway by a dock-to-dock move)", List.of("OPEN"), "ALLOCATED", P_XDOCK_ALLOCATE)).transition(new Transition("dispatch", "Dispatch (after the task is confirmed)", List.of("ALLOCATED"), "DISPATCHED", P_XDOCK_DISPATCH))
                 .transition(new Transition("cancel", "Cancel", List.of("OPEN", "ALLOCATED"), "CANCELLED", P_XDOCK_CANCEL)).build();
-        return List.of(bin, task, session, wave, xdock);
+        List<DocType> all = new java.util.ArrayList<>(List.of(WmW4.bin(bin), WmW4.task(task), session, wave, xdock));
+        all.addAll(WmW4.docTypes());
+        return all;
     }
 
     @Override
     public List<RefKind> refKinds() {
+        List<RefKind> all = new java.util.ArrayList<>(baseRefKinds());
+        all.addAll(WmW4.refKinds());
+        return all;
+    }
+
+    private static List<RefKind> baseRefKinds() {
+        List<RefKind> base = baseRefKinds0();
+        return base.stream().map(r -> STORAGE_TYPE.equals(r.kind()) ? WmW4.storageType(r) : r).toList();
+    }
+
+    private static List<RefKind> baseRefKinds0() {
         return List.of(new RefKind(MODULE, BARCODE_MAP, "Barcode map (GTIN or internal label to material and units per scan)",
                         List.of(new Field("material", "Material number", Type.TEXT, true), new Field("unitQty", "Base units per scanned unit (default 1; a case of 12 is 12)", Type.QTY, false), new Field("description", "Description", Type.TEXT, false)), "barcodemap"),
                 new RefKind(MODULE, STORAGE_TYPE, "Storage types (role and strategies)",

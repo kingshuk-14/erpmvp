@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
 import { Popover } from '../components/Overlays.jsx';
@@ -6,7 +6,9 @@ import { useAuth } from '../platform/Auth.jsx';
 import { useAiPanel } from '../platform/AiPanel.jsx';
 import { platform } from '../platform/platformApi.js';
 import { useQuery } from '../api.js';
-import { workflow } from '../docs/docApi.js';
+import { notify, workflow } from '../docs/docApi.js';
+import { POLL_MS, arrivalMessage, arrivals, unreadBadge } from '../platform/notifyLogic.js';
+import { useToast } from '../components/Toast.jsx';
 import { DENSITIES, THEMES, setDensity, setTheme, useDensity, useRecent, useTheme } from '../platform/prefs.js';
 import { ADMIN_SECTIONS } from '../admin/sections.js';
 import { DASHBOARDS, canSeeDashboard } from '../dashboards/registry.js';
@@ -31,6 +33,23 @@ export default function ShellBar({ title, children, onMenu, navItems = [], menuO
   const mods = useQuery(() => (paletteOpen ? platform.modules() : Promise.resolve(null)), [paletteOpen]);
   const inbox = useQuery(() => (can('workflow.inbox.read') ? workflow.inbox() : Promise.resolve([])), [me?.userId]);
   const pending = Array.isArray(inbox.data) ? inbox.data.length : 0;
+  const [tick, setTick] = useState(0);
+  const notes = useQuery(() => (can('notify.inbox.read') ? notify.count() : Promise.resolve(null)), [me?.userId, loc.pathname, tick]);
+  const unread = notes.data?.enabled ? notes.data.unread : 0;
+  const toast = useToast();
+  const seen = useRef(null);
+  // PLATFORM-117: the count is asked for again every minute while the tab is visible, and a toast says so when something new arrived.
+  useEffect(() => {
+    if (!can('notify.inbox.read')) return undefined;
+    const h = setInterval(() => { if (!document.hidden) setTick((t) => t + 1); }, POLL_MS);
+    return () => clearInterval(h);
+  }, [me?.userId]);
+  useEffect(() => {
+    if (!notes.data) return;
+    const n = arrivals(seen.current, unread);
+    seen.current = unread;
+    if (n > 0) toast.push({ tone: 'info', title: 'New notification', message: arrivalMessage(n) });
+  }, [notes.data, unread]);
 
   useEffect(() => {
     const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((o) => !o); } };
@@ -50,6 +69,7 @@ export default function ShellBar({ title, children, onMenu, navItems = [], menuO
     out.push({ id: 'act-theme', title: `Switch theme (now ${THEME_LABEL[theme]})`, group: 'Actions', icon: 'sun', run: () => setTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]), keywords: 'dark light appearance', rank: 1 });
     out.push({ id: 'act-density', title: `Switch density (now ${density})`, group: 'Actions', icon: 'columns', run: () => setDensity(density === 'cozy' ? 'compact' : 'cozy'), keywords: 'compact cozy spacing', rank: 1 });
     if (can('ai.copilot.use')) out.push({ id: 'act-ai', title: 'Open AI assistant', group: 'Actions', icon: 'sparkles', run: ai.toggle, rank: 1 });
+    out.push({ id: 'act-prefs', title: 'My preferences (time zone, formats)', group: 'Actions', to: '/preferences', icon: 'settings', rank: 1 });
     out.push({ id: 'act-out', title: 'Sign out', group: 'Actions', icon: 'logout', run: logout, rank: 0 });
     return out;
   }, [navItems, title, mods.data, me, recent, loc.pathname, pending, theme, density]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,6 +89,9 @@ export default function ShellBar({ title, children, onMenu, navItems = [], menuO
           {can('workflow.inbox.read') && (
             <Link to="/approvals" className="btn ghost shell-link approvals-link"><Icon name="check-circle" size={16} /><span className="shell-label">Approvals</span>{pending > 0 && <span className="icon-badge static" aria-hidden="true">{pending}</span>}</Link>
           )}
+          {notes.data?.enabled && (
+            <Link to="/notifications" className="btn ghost shell-link" aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}><Icon name="bell" size={16} /><span className="shell-label">Notifications</span>{unread > 0 && <span className="icon-badge static" aria-hidden="true">{unreadBadge(unread)}</span>}</Link>
+          )}
           </nav>
           {pending > 0 && <span className="sr-only" role="status">{`${pending} approval${pending === 1 ? '' : 's'} waiting for you`}</span>}
           {can('ai.copilot.use') && <button type="button" className="btn shell-ai" onClick={ai.toggle} aria-pressed={ai.open} aria-label="AI assistant"><Icon name="sparkles" size={16} /><span>AI assistant</span></button>}
@@ -85,7 +108,7 @@ export default function ShellBar({ title, children, onMenu, navItems = [], menuO
                   <div className="menu-label">Density</div>
                   <div className="seg">{DENSITIES.map((d) => <button key={d} type="button" aria-pressed={density === d} onClick={() => setDensity(d)}>{d === 'cozy' ? 'Cozy' : 'Compact'}</button>)}</div>
                 </div>
-                <div className="menu-hint small muted">Preferences are kept in this browser only.</div>
+                <div className="menu-hint small muted">Theme and density are kept in this browser. <Link to="/preferences">Language, time zone and formats</Link> are kept on your account.</div>
               </div>
             )}
           </Popover>

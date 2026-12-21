@@ -73,15 +73,47 @@ public class TdsPayableService {
     /** What the proposal shows for one vendor. {@code tdsMinor} is a preview from the unlocked counter. */
     public record Preview(boolean applicable, boolean refused, String code, long baseMinor, long tdsMinor, int rateBp, String reason, List<String> warnings) {}
 
+    /**
+     * The TDS lines of the invoices among the items. A credit note that is LINKED to an invoice (TDSCREDITLINK, A-725) reduces THAT invoice's base before withholding, oldest line first, never below zero and
+     * the separately shown tax is scaled with the reduced residual. A credit note that is not linked, and a payment on account, still reduce the payment but not the base.
+     */
     private List<TdsApi.Line> lines(String company, List<OpenItem> items) {
+        Map<String, Long> credit = new LinkedHashMap<>();   // invoice accounting document -> credit still to apply to it
+        for (OpenItem i : items) {
+            if (i.residualTxn() >= 0) continue;
+            String inv = linkedInvoice(company, i.entryNumber());
+            if (inv != null) credit.merge(inv, -i.residualTxn(), Long::sum);
+        }
         List<TdsApi.Line> lines = new ArrayList<>();
         for (OpenItem i : items) {
-            if (i.residualTxn() <= 0) continue;   // credit memos and payments on account reduce the payment, not the base (see docs/DECISIONS.md)
+            if (i.residualTxn() <= 0) continue;
+            long take = Math.min(i.residualTxn(), credit.getOrDefault(i.entryNumber(), 0L));
+            if (take > 0) credit.merge(i.entryNumber(), -take, Long::sum);
+            long eff = i.residualTxn() - take;
+            if (eff <= 0) continue;   // fully cancelled by its credit note: no base
             Optional<InvoiceTaxSplit.Split> split = splits.stream().map(s -> s.find(company, FiTds.PAYABLE, i.entryNumber())).filter(Optional::isPresent).map(Optional::get).findFirst();
-            long taxRem = split.map(sp -> BigDecimal.valueOf(sp.taxMinor()).multiply(BigDecimal.valueOf(i.residualTxn())).divide(BigDecimal.valueOf(i.amountTxn()), 0, RoundingMode.DOWN).longValueExact()).orElse(0L);
-            lines.add(new TdsApi.Line(i.entryNumber(), i.residualTxn(), Math.min(taxRem, i.residualTxn()), split.isPresent()));
+            long taxRem = split.map(sp -> BigDecimal.valueOf(sp.taxMinor()).multiply(BigDecimal.valueOf(eff)).divide(BigDecimal.valueOf(i.amountTxn()), 0, RoundingMode.DOWN).longValueExact()).orElse(0L);
+            lines.add(new TdsApi.Line(i.entryNumber(), eff, Math.min(taxRem, eff), split.isPresent()));
         }
         return lines;
+    }
+
+    private String linkedInvoice(String company, String creditEntry) {
+        for (Doc l : store().list(RecordStore.Query.of(FiTds.TDSCREDITLINK).company(company).status(FiTds.S_ACTIVE).data("creditEntry", creditEntry).limit(5))) return Data.str(l.data(), "invoiceEntry");
+        return null;
+    }
+
+    /** Validates a credit-note link before it is saved: both are items of the same vendor in the accounts-payable sub-ledger, one negative and one positive, same currency; a credit note is linked once. */
+    Doc creditLinkBeforeSave(Doc d, boolean creating) {
+        if (!creating) return d;
+        String company = d.companyCode(), vendor = Data.str(d.data(), "party"), cr = Data.str(d.data(), "creditEntry"), inv = Data.str(d.data(), "invoiceEntry");
+        if (cr.equals(inv)) throw new PlatformException.Invalid("A credit note cannot be linked to itself.");
+        List<OpenItem> all = subledger.openItems(company, "AP", vendor, false);
+        OpenItem c = all.stream().filter(i -> i.entryNumber().equals(cr) && i.amountTxn() < 0).findFirst().orElseThrow(() -> new PlatformException.Invalid("Document " + cr + " is not a credit note (a negative vendor item) of vendor " + vendor + " in company code " + company + "."));
+        OpenItem v = all.stream().filter(i -> i.entryNumber().equals(inv) && i.amountTxn() > 0).findFirst().orElseThrow(() -> new PlatformException.Invalid("Document " + inv + " is not an invoice (a positive vendor item) of vendor " + vendor + " in company code " + company + "."));
+        if (!c.currency().equals(v.currency())) throw new PlatformException.Invalid("The credit note and the invoice are in different currencies.");
+        if (linkedInvoice(company, cr) != null) throw new PlatformException.Conflict("Credit note " + cr + " is already linked to an invoice; cancel that link first.");
+        return d;
     }
 
     public Preview preview(String company, String vendor, List<OpenItem> items, LocalDate payDate) {
@@ -92,12 +124,15 @@ public class TdsPayableService {
     }
 
     /** Raises a TDS exception for Finance (the vendor is left out of the proposal). */
-    public String raise(String company, String vendor, LocalDate date, String currency, String runNumber, String note, Principal by) {
+    public String raise(String company, String vendor, LocalDate date, String currency, String runNumber, String note, Principal by) { return raise(company, vendor, date, currency, runNumber, "REFUSED", note, by); }
+
+    /** As above with the reason code: REFUSED (the vendor is left out of the run) or NO_VALID_PAN (the payment went ahead at the higher rate and Finance has to obtain the PAN, A-720). */
+    public String raise(String company, String vendor, LocalDate date, String currency, String runNumber, String reasonCode, String note, Principal by) {
         String number = numbering.next("FI_" + FiTds.TDSEXC, "*", 0);
-        Map<String, Object> data = Data.mapOf("companyCode", company, "party", vendor, "docDate", date.toString(), "currency", currency, "direction", FiTds.PAYABLE, "reasonCode", "REFUSED", "receiptNumber", runNumber, "note", note);
+        Map<String, Object> data = Data.mapOf("companyCode", company, "party", vendor, "docDate", date.toString(), "currency", currency, "direction", FiTds.PAYABLE, "reasonCode", reasonCode, "receiptNumber", runNumber, "note", note);
         Instant at = now();
         store().insert(new Doc(0, FiTds.TDSEXC, number, company, "OPEN", vendor, date, currency, 0, data, by.username(), at, by.username(), at, 0));
-        audit.record(AuditEvent.of(by.username(), "fi", "TDS_EXCEPTION_RAISED", FiTds.TDSEXC, number).withDetail("REFUSED: " + note));
+        audit.record(AuditEvent.of(by.username(), "fi", "TDS_EXCEPTION_RAISED", FiTds.TDSEXC, number).withDetail(reasonCode + ": " + note));
         return number;
     }
 
@@ -127,6 +162,8 @@ public class TdsPayableService {
             posted.add(new PostingRequest.Item("AMOUNT", net));
         }
         PostingResult r = posting.post(new PostingRequest(event, company, date, currency, "fi", PaymentRunService.SOURCE_PAY, runNumber + "/" + vendor, vendor, "Payment run " + runNumber, runNumber, Map.of(), posted, List.of(), by.username()));
+        if (c.noPanHigherRate() && tdsMinor > 0 && c.certificate() == null)   // no valid PAN and no certificate: the payment proceeds at the higher rate, Finance gets it on the exception list (A-720)
+            raise(company, vendor, date, currency, runNumber, "NO_VALID_PAN", "No valid PAN on the vendor master: withheld at the higher rate of " + c.rateBp() + " basis points (" + FiTds.CFG_HIGHER_RATE_NO_PAN_BP + "), " + tdsMinor + " minor units on code " + c.code() + ". Obtain a valid PAN or a lower-deduction certificate.", by);
         if (lk.row() == null) return new Paid(r, 0, null, Map.of());   // no code in force for this vendor: nothing to count
         tds.record(company, vendor, FiTds.PAYABLE, c.code(), c.taxYear(), c.baseMinor(), tdsMinor, c.certificateCoveredMinor());
         Map<String, Object> pos = Data.mapOf("code", c.code(), "taxYear", c.taxYear(), "base", c.baseMinor(), "deducted", tdsMinor, "cert", c.certificateCoveredMinor());
@@ -259,6 +296,8 @@ public class TdsPayableService {
     // ---- data extract -----------------------------------------------------------------------------------------------------------------------
 
     public static final String EXTRACT_LABEL = "data extract for your filing tool";
+    /** First line of the CSV (A-726): the file is a data extract, never a return. FVU, Form 131 and returns stay in the filing tool; no return layout is implied. */
+    public static final String EXTRACT_HEADER = "TDS data extract - not a return";
 
     private static String cell(Object v) {
         String s = v == null ? "" : String.valueOf(v);
@@ -268,7 +307,7 @@ public class TdsPayableService {
 
     /** One row per payable entry of the tax year (and quarter, if given) with the fields a return needs. No format validation, no return layout: {@value #EXTRACT_LABEL}. */
     public String extractCsv(String company, String taxYear, String quarter) {
-        StringBuilder sb = new StringBuilder("entry,deductee,pan,tds_code,section,nature_code,tax_year,quarter,payment_date,base_minor,rate_bp,deducted_minor,currency,payment_run,accounting_document,challan_no,bsr_code,deposit_date,certificate_ref,status\n");
+        StringBuilder sb = new StringBuilder(EXTRACT_HEADER + "\nentry,deductee,pan,tds_code,section,nature_code,tax_year,quarter,payment_date,base_minor,rate_bp,deducted_minor,currency,payment_run,accounting_document,challan_no,bsr_code,deposit_date,certificate_ref,status\n");
         List<Doc> rows = store().list(RecordStore.Query.of(FiTds.TDSENTRY).company(company).limit(50000)).stream()
                 .filter(e -> FiTds.PAYABLE.equals(Data.str(e.data(), "direction")) && taxYear.equals(Data.str(e.data(), "taxYear")) && (quarter == null || quarter.equals(Data.str(e.data(), "quarter")))).sorted(Comparator.comparing(Doc::number)).toList();
         for (Doc e : rows) {

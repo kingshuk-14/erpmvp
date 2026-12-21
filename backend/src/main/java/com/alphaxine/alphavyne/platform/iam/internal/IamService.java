@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class IamService implements com.alphaxine.alphavyne.platform.iam.api.LimitedAccounts {
+public class IamService implements com.alphaxine.alphavyne.platform.iam.api.LimitedAccounts, com.alphaxine.alphavyne.platform.iam.api.PrincipalLookup {
     static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9._@-]{1,63}");
     static final Pattern ROLE_CODE = Pattern.compile("[A-Z][A-Z0-9_]{1,39}");
     static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
@@ -63,6 +63,19 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
     /** Set by the segregation-of-duties service (kept out of the constructor so existing wiring is unchanged). */
     public void setSodGuard(SodGuard g) { this.sodGuard = g; }
 
+    private AccessService access;
+    private ServiceAccountService serviceAccounts;
+    private FirefighterService firefighter;
+
+    /** Set by the service-account service (PLATFORM-014); absent in tests that build the service by hand. */
+    public void setServiceAccounts(ServiceAccountService s) { this.serviceAccounts = s; }
+
+    /** Set by the emergency-access service (PLATFORM-010). */
+    public void setFirefighter(FirefighterService f) { this.firefighter = f; }
+
+    /** Set by the wave-1 account tools (activity, sessions, group mapping); absent in tests that build the service by hand. */
+    public void setAccess(AccessService a) { this.access = a; }
+
     // ---- authentication ------------------------------------------------------------------------
 
     /**
@@ -89,6 +102,7 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
             if (u != null && !locked && u.active()) {
                 store.recordLoginFailure(u.id(), policy.maxFailedAttempts(), now.plus(policy.lockDuration()));
             }
+            if (u != null && access != null) access.onFailure(u.id());
             audit.record(AuditEvent.of(name == null ? "(unknown)" : name, "iam", "LOGIN_FAILED", "user",
                     u == null ? null : u.id()).withDetail(locked ? "account locked" : u == null ? "unknown user" : "bad credentials or inactive"));
             throw new PlatformException.Unauthorized("Invalid username or password.");
@@ -119,11 +133,24 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
     public LoginResult completeLogin(IamStore.User u, List<String> amr) {
         store.recordLoginSuccess(u.id());
         audit.record(AuditEvent.of(u.username(), "iam", "LOGIN", "user", u.id()).withDetail("amr=" + String.join(",", amr)));
-        LocalTokenService.Issued t = tokens.issue(u.id(), u.username(), Map.of("amr", amr), tokenTtl());
-        return new LoginResult(t.token(), t.expiresAtEpochSeconds(), principalOf(u));
+        Principal p = principalOf(u);
+        LocalTokenService.Issued t = tokens.issue(u.id(), u.username(), Map.of("amr", amr), tokenTtl(p.permissions()));
+        if (access != null) {
+            access.onLogin(u.id());
+            access.onSession(t.id(), u.id(), java.time.Instant.ofEpochSecond(t.expiresAtEpochSeconds()));
+        }
+        return new LoginResult(t.token(), t.expiresAtEpochSeconds(), p);
     }
 
+    /** Session length of an external (customer portal) login: never longer than this, whatever TOKEN_TTL_MINUTES says (WP-13). A security parameter, not a statutory value. */
+    static final Duration EXTERNAL_SESSION_TTL = Duration.ofMinutes(30);
+
     private Duration tokenTtl() { return tokens.defaultTtl(); }
+
+    Duration tokenTtl(Set<String> permissions) {
+        Duration d = tokenTtl();
+        return com.alphaxine.alphavyne.platform.iam.api.IamPermissions.isExternal(permissions) && d.compareTo(EXTERNAL_SESSION_TTL) > 0 ? EXTERNAL_SESSION_TTL : d;
+    }
 
     /** The "amr" claim (authentication methods references) as a list; empty if absent. */
     public static List<String> amrOf(Map<String, Object> claims) {
@@ -146,11 +173,18 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
                 u = provisionOidcUser(name, claims);
             }
         } else {
+            if (serviceAccounts != null && claims.get("sub") instanceof String sub && sub.startsWith(ServiceAccountService.PREFIX)) return serviceAccounts.authenticate(claims);
             if (Boolean.TRUE.equals(claims.get(MFA_PENDING))) throw new PlatformException.Unauthorized("Invalid or expired token.");   // challenge tokens are not sessions
             u = store.user(String.valueOf(claims.get("sub"))).orElse(null);
         }
         if (u == null || !u.active()) throw new PlatformException.Unauthorized("Invalid or expired token.");
+        if (access != null) {
+            access.checkSession(claims, u, settings.oidc());
+            if (settings.oidc()) access.applyGroups(u, claims);
+        }
         Principal p = principalOf(u);
+        // A-820: until the handed-over / reset password has been replaced the session holds NO permission: only the endpoints that need no permission work (change password, who am I)
+        if (!settings.oidc() && sec.passwordMustChange(u.id())) return new Principal(p.userId(), p.username(), p.displayName(), java.util.Set.of(), java.util.Map.of());
         if (settings.oidc() && gate.required(u, p.permissions()) && !mfaAsserted(claims)) {
             audit.record(AuditEvent.of(u.username(), "iam", "MFA_NOT_ASSERTED", "user", u.id())
                     .withDetail("the identity provider's token carries no accepted amr/acr value"));
@@ -183,8 +217,19 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
         return u;
     }
 
+    @Override
+    public java.util.Optional<Principal> activePrincipal(String username) {
+        if (username == null || username.isBlank()) return java.util.Optional.empty();
+        return store.userByUsername(norm(username)).filter(IamStore.User::active).map(this::principalOf);
+    }
+
     public Principal principalOf(IamStore.User u) {
-        return new Principal(u.id(), u.username(), u.displayName(), store.permissionsOfUser(u.id()), store.userScopes(u.id()));
+        java.util.Set<String> perms = store.permissionsOfUser(u.id());
+        if (firefighter != null) {
+            java.util.Set<String> extra = firefighter.extraPermissions(u.id());
+            if (!extra.isEmpty()) { perms = new java.util.LinkedHashSet<>(perms); perms.addAll(extra); }
+        }
+        return new Principal(u.id(), u.username(), u.displayName(), perms, store.userScopes(u.id()));
     }
 
     // ---- users ------------------------------------------------------------------------------------
@@ -242,7 +287,26 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
     @Transactional
     public void create(String username, String displayName, String email, String initialPassword, String role, String actor) {
         if (role == null || role.isBlank() || ADMIN_ROLE.equals(role)) throw new PlatformException.Invalid("A limited account needs a non-administrator role.");
-        createUser(new NewUser(username, displayName, email, initialPassword, List.of(role), Map.of()), actor);
+        UserView created = createUser(new NewUser(username, displayName, email, initialPassword, List.of(role), Map.of()), actor);
+        sec.setPasswordMustChange(created.id(), true);   // A-820: a limited (portal) login is handed over with a password somebody else knows
+    }
+
+    /** A-820: true while the user must change the password (the session then holds no permission). */
+    /** The user must replace the handed-over password at the next sign-in (A-820); used by the user importer. */
+    @Transactional
+    public void requirePasswordChange(String userId, String actor) {
+        sec.setPasswordMustChange(userId, true);
+        audit.record(AuditEvent.of(actor, "iam", "PASSWORD_CHANGE_REQUIRED", "user", userId));
+    }
+
+    /** Sign-out: ends the server-side session of the current request when session tracking is on (PLATFORM-022). */
+    public boolean logout(String actor) { return access != null && access.logoutCurrent(actor); }
+
+    public boolean passwordChangeRequired(String userId) { return sec.passwordMustChange(userId); }
+
+    @Override
+    public boolean initialPasswordReplaced(String username) {
+        return store.userByUsername(norm(username)).map(u -> !sec.passwordMustChange(u.id()) && sec.passwordHistory(u.id(), 2).size() > 1).orElse(false);   // A-820: the flag AND the old history test
     }
 
     @Override
@@ -293,7 +357,9 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
         checkNotReused(v, u, newPassword);
         v.check();
         setPasswordHash(u, newPassword);
-        audit.record(AuditEvent.of(actor, "iam", "PASSWORD_RESET", "user", id));
+        sec.setPasswordMustChange(u.id(), true);   // A-820: the person who sets a password knows it, so the user must replace it at the next sign-in
+        if (access != null) access.revokeUser(id, actor, "PASSWORD_RESET");
+        audit.record(AuditEvent.of(actor, "iam", "PASSWORD_RESET", "user", id).withDetail("password_must_change set"));
     }
 
     /** Self-service change: needs the current password (a stolen session alone cannot change it). */
@@ -307,6 +373,7 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
         checkNotReused(v, u, newPassword);
         v.check();
         setPasswordHash(u, newPassword);
+        sec.setPasswordMustChange(u.id(), false);   // A-820: cleared only by a successful self-service change
         audit.record(AuditEvent.of(u.username(), "iam", "PASSWORD_CHANGED", "user", u.id()));
     }
 
@@ -420,7 +487,7 @@ public class IamService implements com.alphaxine.alphavyne.platform.iam.api.Limi
         Map<String, Set<String>> out = new TreeMap<>();
         if (in == null) return out;
         in.forEach((type, vals) -> {
-            if (!SCOPE_TYPES.contains(type)) { v.require(false, "Unknown scope type: " + type); return; }
+            if (!SCOPE_TYPES.contains(type) && !(access != null && access.extraScopeType(type))) { v.require(false, "Unknown scope type: " + type); return; }
             Set<String> c = codes(vals);
             if (!c.isEmpty()) out.put(type, c);
         });

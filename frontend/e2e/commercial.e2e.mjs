@@ -1,9 +1,12 @@
-// Browser end-to-end of the wave 4 commercial close (recurring billing and the other commercial depth). Run against the dev harness (restart it first):
+// Browser end-to-end of the wave 4 commercial close (recurring billing and the other commercial depth). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node o2c.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -170,7 +173,7 @@ await step('mm contract: an active contract with a maximum quantity, a delivery 
   await field('Schedule date').fill('2026-11-19');
   await page.locator('.content select[aria-label="Material"]').first().selectOption(M).catch(async () => { await page.locator('.content input[aria-label="Material"]').first().fill(M); });
   await field('Quantity').fill('150');
-  await field('Delivery date').fill('2026-12-15');
+  await field('Delivery date').fill(D(14));
   await page.getByRole('button', { name: 'Save' }).click();
   await page.locator('.alert.error, [role="alert"]').filter({ hasText: /maximum quantity 100/ }).first().waitFor();
   await field('Quantity').fill('60');

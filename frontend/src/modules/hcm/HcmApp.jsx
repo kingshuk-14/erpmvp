@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
-import { Async, Badge, Card, Empty, PageHeader } from '../../components/ui.jsx';
+import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Async, Badge, Card, Empty, PageHeader, StatTile, TileGrid } from '../../components/ui.jsx';
 import { useQuery } from '../../api.js';
 import { RequireAuth, useAuth } from '../../platform/Auth.jsx';
 import ModuleShell from '../../docs/ModuleShell.jsx';
@@ -10,10 +10,15 @@ import { Feedback, useAction } from '../../admin/common.jsx';
 import { showValue, statusTone } from '../../docs/fields.js';
 import { BarChart, CareerPath, ContactEditor, InterviewInvitation, LeaveCalendar } from './HcmClosePages.jsx';
 import { hcmClose } from './hcmCloseApi.js';
+import { EmployeeReport, MissingTimesheets, ProbationDue, SkillSearch, TimeEvaluation, Utilisation } from './HcmA1Pages.jsx';
+import { a1Page } from '../a1/A1Reports.jsx';
+import { CalendarFiles, CampaignReport, CompOffExpiry, DataGaps, LetterDownload, PreboardingAdmin, RetentionReport } from './HcmW3Pages.jsx';
+import { AccessLog, CandidateDuplicates, CompaRatio, OfferLink, RateLookup, SubjectActions } from './HcmW2Pages.jsx';
 
 const NAV = [
   ['/hcm/me', 'My space', 'hcm.self.read'],
   ['/hcm/leavecalendar', 'Team leave calendar', 'hcm.self.read'],
+  ['/hcm/calendarfiles', 'Calendar files (.ics)', 'hcm.self.read'],
   ['/hcm/orgchart', 'Organisation chart', 'hcm.orgchart.read'],
   ['/hcm/employee', 'Employees', 'hcm.employee.read'],
   ['/hcm/position', 'Positions', 'hcm.position.read'],
@@ -23,9 +28,26 @@ const NAV = [
   ['/hcm/leaverequest', 'Leave requests', 'hcm.leaverequest.read'],
   ['/hcm/timesheet', 'Timesheets', 'hcm.timesheet.read'],
   ['/hcm/punch', 'Time-clock punches', 'hcm.punch.read'],
+  ['/hcm/leave_adjustment', 'Leave balance adjustments', 'hcm.leave_adjustment.read'],
+  ['/hcm/resignation', 'Resignations', 'hcm.resignation.read'],
+  ['/hcm/empskill', 'Employee skills', 'hcm.empskill.read'],
+  ['/hcm/skillsearch', 'Skills search', 'hcm.skills.search'],
+  ['/hcm/utilisation', 'Utilisation and bench', 'hcm.utilisation.read'],
+  ['/hcm/timeevaluation', 'Time evaluation', 'hcm.utilisation.read'],
+  ['/hcm/missingtimesheets', 'Missing timesheets', 'hcm.timesheetcompliance.read'],
+  ['/hcm/probation', 'Probation due', 'hcm.probation.read'],
+  ['/hcm/employeereport', 'Employee report', 'hcm.report.run'],
   ['/hcm/requisition', 'Requisitions', 'hcm.requisition.read'],
   ['/hcm/candidate', 'Candidates', 'hcm.candidate.read'],
   ['/hcm/nurture', 'Nurturing messages', 'hcm.nurture.read'],
+  ['/hcm/nurturecamp', 'Nurturing campaigns', 'hcm.nurturecamp.read'],
+  ['/hcm/campaignreport', 'Campaign report', 'hcm.nurturecampreport.read'],
+  ['/hcm/hrletter', 'HR letters', 'hcm.hrletter.read'],
+  ['/hcm/letterpdf', 'HR letter PDF', 'hcm.letter.generate'],
+  ['/hcm/compoffexpiry', 'Comp-off expiry', 'hcm.compoff.expire'],
+  ['/hcm/preboardinglink', 'Pre-boarding link', 'hcm.preboardlink.manage'],
+  ['/hcm/dataquality', 'Employee data quality', 'hcm.countrydata.report'],
+  ['/hcm/retentionreport', 'HR retention report', 'hcm.retentionreport.read'],
   ['/hcm/application', 'Applications', 'hcm.application.read'],
   ['/hcm/careersite', 'Career sites', 'hcm.careersite.read'],
   ['/hcm/interview', 'Interviews', 'hcm.interview.read'],
@@ -61,7 +83,66 @@ const NAV = [
   ['/hcm/demand', 'Workforce demand', 'hcm.demand.read'],
   ['/hcm/outbound', 'Outbound requests', 'hcm.outbound.read'],
   ['/hcm/payrun', 'Payroll runs (structure only)', 'hcm.payrun.read'],
+  // gap wave B1/B2: organisation, time, service, talent and personal-data records; each page shows only what its switch allows
+  ['/hcm/orgunit', 'Organisation units', 'hcm.orgunit.read'],
+  ['/hcm/orgasof', 'Organisation as of a date', 'hcm.orghistory.read'],
+  ['/hcm/headcountasof', 'Headcount as of a date', 'hcm.analytics.read'],
+  ['/hcm/lifecycle', 'Employee lifecycle', 'hcm.lifecycle.read'],
+  ['/hcm/forecast', 'Workforce projection', 'hcm.workforceforecast.read'],
+  ['/hcm/empchange', 'Scheduled employee changes', 'hcm.empchange.read'],
+  ['/hcm/reportline', 'Matrix reporting lines', 'hcm.reportline.read'],
+  ['/hcm/assignment', 'Concurrent assignments', 'hcm.assignment.read'],
+  ['/hcm/empcontact', 'Contacts and addresses', 'hcm.empcontact.read'],
+  ['/hcm/dependant', 'Dependants', 'hcm.dependant.read'],
+  ['/hcm/attendance', 'Attendance', 'hcm.attendance.read'],
+  ['/hcm/attreg', 'Attendance requests', 'hcm.attreg.read'],
+  ['/hcm/attendancereport', 'Attendance report', 'hcm.attendancereport.read'],
+  ['/hcm/compoff', 'Compensatory time', 'hcm.compoff.read'],
+  ['/hcm/exitint', 'Exit interviews', 'hcm.exitint.read'],
+  ['/hcm/attrition', 'Attrition and exit reasons', 'hcm.exitreport.read'],
+  ['/hcm/empasset', 'Issued assets', 'hcm.empasset.read'],
+  ['/hcm/policy', 'Policies', 'hcm.policy.read'],
+  ['/hcm/policyack', 'Policy acknowledgements', 'hcm.policyack.read'],
+  ['/hcm/policyreport', 'Policy acknowledgement report', 'hcm.policyreport.read'],
+  ['/hcm/announcement', 'Announcements', 'hcm.announcement.read'],
+  ['/hcm/celebrations', 'Anniversaries and birthdays', 'hcm.celebrations.read'],
+  ['/hcm/directory', 'Employee directory', 'hcm.directory.read'],
+  ['/hcm/hrcase', 'HR helpdesk', 'hcm.hrcase.read'],
+  ['/hcm/helpdeskreport', 'HR helpdesk report', 'hcm.helpdeskreport.read'],
+  ['/hcm/headcountbudget', 'Headcount budget', 'hcm.hcbudgetreport.read'],
+  ['/hcm/trainreq', 'Training requests', 'hcm.trainreq.read'],
+  ['/hcm/trainingreport', 'Training budget report', 'hcm.trainingreport.read'],
+  ['/hcm/learnplan', 'Learning plans', 'hcm.learnplan.read'],
+  ['/hcm/mentorship', 'Mentoring', 'hcm.mentorship.read'],
+  ['/hcm/mentormatch', 'Mentor suggestions', 'hcm.mentoring.match'],
+  ['/hcm/fb360', '360 feedback rounds', 'hcm.fb360.read'],
+  ['/hcm/fb360resp', '360 feedback answers', 'hcm.fb360resp.read'],
+  ['/hcm/pip', 'Improvement plans', 'hcm.pip.read'],
+  ['/hcm/projfeedback', 'Project feedback', 'hcm.projfeedback.read'],
+  ['/hcm/performanceinputs', 'Performance inputs', 'hcm.performanceinputs.read'],
+  ['/hcm/referral', 'Referrals', 'hcm.referral.read'],
+  ['/hcm/referralreport', 'Referral report', 'hcm.referralreport.read'],
+  ['/hcm/empbank', 'Bank accounts', 'hcm.empbank.read'],
+  ['/hcm/consent', 'Consent records', 'hcm.consent.read'],
+  ['/hcm/dsar', 'Data subject requests', 'hcm.dsar.read'],
+  ['/hcm/grievance', 'Grievances', 'hcm.grievance.read'],
+  ['/hcm/bgv', 'Background checks', 'hcm.bgv.read'],
+  ['/hcm/formsub', 'Form submissions', 'hcm.formsub.read'],
+  ['/hcm/travelreq', 'Travel requests', 'hcm.travelreq.read'],
+  ['/hcm/incentive', 'Incentive awards', 'hcm.incentive.read'],
+  ['/hcm/benefitenrol', 'Benefit enrolment', 'hcm.benefitenrol.read'],
+  // gap wave 2
+  ['/hcm/comparatio', 'Compa-ratio', 'hcm.comparatio.read'],
+  ['/hcm/rates', 'Per diem and mileage rates', 'hcm.ratelookup.read'],
+  ['/hcm/candidateduplicates', 'Duplicate candidates', 'hcm.candidateduplicates.read'],
+  ['/hcm/subjectactions', 'Subject export and erasure', 'hcm.dsar.export'],
+  ['/hcm/accesslog', 'Access log', 'hcm.accesslog.read'],
+  ['/hcm/offerlink', 'Offer acceptance link', 'hcm.offerlink.create'],
 ];
+// HCM gap wave B1/B2 report pages (specs in hcmB1Specs.js, rendered by the generic report page)
+const AttendanceReport = a1Page('hcm-attendance-report'), AttritionReport = a1Page('hcm-attrition'), HelpdeskReport = a1Page('hcm-helpdesk-report'), PolicyReport = a1Page('hcm-policy-report'), TrainingReport = a1Page('hcm-training-report'),
+  PerformanceInputs = a1Page('hcm-performance-inputs'), MentorMatch = a1Page('hcm-mentor-match'), ReferralReport = a1Page('hcm-referral-report'), HeadcountBudget = a1Page('hcm-headcount-budget'), Directory = a1Page('hcm-directory'),
+  Celebrations = a1Page('hcm-celebrations'), OrgAsOf = a1Page('hcm-org-as-of'), HeadcountAsOf = a1Page('hcm-headcount-as-of'), Lifecycle = a1Page('hcm-lifecycle'), Forecast = a1Page('hcm-forecast');
 const R = '/hcm';
 const today = () => new Date().toISOString().slice(0, 10);
 const link = (kind, number) => `${R}/${kind.toLowerCase()}/${encodeURIComponent(number)}`;
@@ -208,8 +289,28 @@ function OfferExtras({ doc }) {
   return (
     <Card title="Offer letter" right={<><button className="btn" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'} letter text</button> <button className="btn" onClick={() => downloadPdf(doc.number)} aria-label="Download offer letter as PDF">Download PDF</button></>}>
       {q.data && <><p aria-label="Offer letter text">{q.data.letter}</p><p className="muted small">{q.data.note}</p></>}
+      {doc.data?.acceptance && <AcceptanceEvidence doc={doc} />}
     </Card>
   );
+}
+
+/** HCM-008 (A-602): the click-to-sign acceptance evidence, with the digest re-checked against the stored letter. Labelled as not a qualified e-signature. */
+function AcceptanceEvidence({ doc }) {
+  const q = useQuery(() => hcm.offerAcceptance(doc.number), [doc.number, doc.status]);
+  const a = q.data;
+  return (
+    <div aria-label="Acceptance evidence">
+      <h4>Click-to-sign acceptance (evidence)</h4>
+      {a && <dl className="kv"><div><dt>Signed as</dt><dd>{a.signedName}</dd></div><div><dt>Recorded by</dt><dd>{a.recordedBy}</dd></div><div><dt>Recorded at</dt><dd>{a.recordedAt}</dd></div>
+        <div><dt>Letter digest (SHA-256)</dt><dd className="mono">{a.recordedDigest}</dd></div><div><dt>Digest still matches the letter</dt><dd>{a.digestMatches ? 'Yes' : 'NO - the stored letter changed'}</dd></div></dl>}
+      <p className="muted small">{a?.label ?? 'Not a qualified electronic signature; Legal confirms enforceability (A-602).'}</p>
+    </div>
+  );
+}
+
+/** HCM-002: what the global assignment record does not hold. Amounts, tax equalisation and shadow payroll are Phase 3 (A-20, A-23). */
+function Phase3Notice() {
+  return <div className="alert amber" role="note" aria-label="Phase 3 scope">Record-keeping only. Amounts, tax equalisation, allowances and shadow payroll are <strong>Phase 3</strong> and need country rules signed off first (A-20, A-23); they are not part of this record.</div>;
 }
 
 function PlanExtras({ doc }) {
@@ -340,8 +441,6 @@ function Compliance() {
   );
 }
 
-function Tile({ label, value }) { return <div className="stat"><div className="stat-label">{label}</div><div className="stat-value num">{value}</div></div>; }
-
 function Analytics() {
   const [company, setCompany] = useState('1000');
   const q = useQuery(() => hcm.workforce(company), [company]);
@@ -351,7 +450,7 @@ function Analytics() {
       <Filter label="Company code" value={company} onChange={setCompany} />
       <Async q={q}>{(r) => (
         <>
-          <div className="stats" aria-label="Key figures"><Tile label="Headcount" value={r.headcount} /><Tile label="Attrition % (12 months)" value={r.attritionPct} /><Tile label="Leavers" value={r.leaversLast12Months} /><Tile label="Hires" value={r.hiresLast12Months} /><Tile label="Average span of control" value={r.averageSpanOfControl} /></div>
+          <TileGrid kind="stat" role="group" aria-label="Key figures"><StatTile label="Headcount" value={r.headcount} /><StatTile label="Attrition % (12 months)" value={r.attritionPct} /><StatTile label="Leavers" value={r.leaversLast12Months} /><StatTile label="Hires" value={r.hiresLast12Months} /><StatTile label="Average span of control" value={r.averageSpanOfControl} /></TileGrid>
           <Card title="Charts">
             <BarChart title="Headcount by cost centre" rows={r.byCostCentre} labelKey="costCentre" valueKey="headcount" />
             <BarChart title="Headcount by employment type" rows={r.byEmploymentType} labelKey="employmentType" valueKey="headcount" />
@@ -379,6 +478,7 @@ function Planning() {
   return (
     <>
       <PageHeader title="Workforce planning" subtitle="Approved headcount against employees, recruiting and projected leavers; competency gaps." />
+      <div className="alert amber" role="note" aria-label="Planning scope">Demand is entered by hand as <Link to="/hcm/demand">workforce demand entries</Link>; supply and the gap are computed from them for one planning cycle. There is no forecast and no automatic order-book feed (Phase 2, A-607).</div>
       <Filter label="Company code" value={company} onChange={setCompany} />
       <Async q={q}>{(r) => (
         <>
@@ -429,12 +529,18 @@ const extras = (doc, type) => {
     case 'INTERVIEW': return <InterviewInvitation doc={doc} />;
     case 'CAREERSITE': return <CareerSiteExtras doc={doc} />;
     case 'OFFER': return <OfferExtras doc={doc} />;
+    case 'GLOBALASSIGN': return <Phase3Notice />;
     case 'PUNCH': return <PunchExtras doc={doc} />;
     case 'CPLAN': return <PlanExtras doc={doc} />;
     case 'SURVEY': return <SurveyExtras doc={doc} />;
     default: return null;
   }
 };
+
+function HcmList() {
+  const { kind } = useParams();
+  return <>{kind === 'globalassign' && <Phase3Notice />}<DocList module="hcm" route={R} /></>;
+}
 
 export default function HcmApp() {
   return (
@@ -444,8 +550,27 @@ export default function HcmApp() {
           <Route index element={<Navigate to="me" replace />} />
           <Route path="me" element={<MySpace />} />
           <Route path="leavecalendar" element={<LeaveCalendar />} />
+          <Route path="comparatio" element={<CompaRatio />} />
+          <Route path="rates" element={<RateLookup />} />
+          <Route path="candidateduplicates" element={<CandidateDuplicates />} />
+          <Route path="subjectactions" element={<SubjectActions />} />
+          <Route path="accesslog" element={<AccessLog />} />
+          <Route path="offerlink" element={<OfferLink />} />
+          <Route path="calendarfiles" element={<CalendarFiles />} />
+          <Route path="compoffexpiry" element={<CompOffExpiry />} />
+          <Route path="preboardinglink" element={<PreboardingAdmin />} />
+          <Route path="campaignreport" element={<CampaignReport />} />
+          <Route path="dataquality" element={<DataGaps />} />
+          <Route path="retentionreport" element={<RetentionReport />} />
+          <Route path="letterpdf" element={<LetterDownload />} />
           <Route path="careerpath" element={<CareerPath />} />
           <Route path="orgchart" element={<OrgChart />} />
+          <Route path="skillsearch" element={<SkillSearch />} />
+          <Route path="utilisation" element={<Utilisation />} />
+          <Route path="timeevaluation" element={<TimeEvaluation />} />
+          <Route path="missingtimesheets" element={<MissingTimesheets />} />
+          <Route path="probation" element={<ProbationDue />} />
+          <Route path="employeereport" element={<EmployeeReport />} />
           <Route path="goaltree" element={<GoalTree />} />
           <Route path="ninebox" element={<NineBox />} />
           <Route path="successionview" element={<SuccessionView />} />
@@ -453,7 +578,22 @@ export default function HcmApp() {
           <Route path="analytics" element={<Analytics />} />
           <Route path="planning" element={<Planning />} />
           <Route path="contracts" element={<Contracts />} />
-          <Route path=":kind" element={<DocList module="hcm" route={R} />} />
+          <Route path="orgasof" element={<OrgAsOf />} />
+          <Route path="lifecycle" element={<Lifecycle />} />
+          <Route path="forecast" element={<Forecast />} />
+          <Route path="headcountasof" element={<HeadcountAsOf />} />
+          <Route path="attendancereport" element={<AttendanceReport />} />
+          <Route path="attrition" element={<AttritionReport />} />
+          <Route path="policyreport" element={<PolicyReport />} />
+          <Route path="celebrations" element={<Celebrations />} />
+          <Route path="directory" element={<Directory />} />
+          <Route path="helpdeskreport" element={<HelpdeskReport />} />
+          <Route path="headcountbudget" element={<HeadcountBudget />} />
+          <Route path="trainingreport" element={<TrainingReport />} />
+          <Route path="mentormatch" element={<MentorMatch />} />
+          <Route path="performanceinputs" element={<PerformanceInputs />} />
+          <Route path="referralreport" element={<ReferralReport />} />
+          <Route path=":kind" element={<HcmList />} />
           <Route path=":kind/new" element={<DocForm module="hcm" route={R} defaults={() => ({ companyCode: '1000', joiningDate: today(), employmentType: 'PERMANENT', appliedOn: today(), assessedOn: today(), checkinDate: today(), effectiveDate: today() })} />} />
           <Route path=":kind/:number" element={<DocDetail module="hcm" route={R} extras={extras} />} />
           <Route path=":kind/:number/edit" element={<DocForm module="hcm" route={R} />} />

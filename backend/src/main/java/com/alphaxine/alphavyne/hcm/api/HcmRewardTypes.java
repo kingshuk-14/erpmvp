@@ -37,7 +37,7 @@ final class HcmRewardTypes {
     }
 
     static List<RefKind> refKinds() {
-        return List.of(new RefKind(MODULE, R_PAY_GRADE, "Pay grades (salary ranges)", List.of(text("name", "Name", true), new Field("currency", "Currency", Type.CURRENCY, true), money("minSalary", "Annual minimum", true), money("maxSalary", "Annual maximum", true)), "paygrade"));
+        return List.of(new RefKind(MODULE, R_PAY_GRADE, "Pay grades (salary ranges)", List.of(text("name", "Name", true), new Field("currency", "Currency", Type.CURRENCY, true), money("minSalary", "Annual minimum", true), money("maxSalary", "Annual maximum", true), money("midSalary", "Midpoint for the compa-ratio (blank = halfway between minimum and maximum)", false)), "paygrade"));
     }
 
     static List<RefSeed> demoReferenceData() {

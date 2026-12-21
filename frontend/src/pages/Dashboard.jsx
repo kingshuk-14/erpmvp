@@ -3,7 +3,7 @@ import { useView } from '../modules/finance/hooks.jsx';
 import { FRAMEWORKS } from '../modules/finance/frameworks.js';
 import { formatMoney } from '../modules/finance/money.js';
 import { api, useQuery } from '../api.js';
-import { PageHeader, Card, Stat, Badge, Amt, Async } from '../components/ui.jsx';
+import { PageHeader, Card, Stat, TileGrid, Badge, Amt, Async } from '../components/ui.jsx';
 
 export default function Dashboard() {
   const { framework, from, to, fy, company, currency } = useView();
@@ -27,17 +27,17 @@ export default function Dashboard() {
           const diffEntries = entries.filter((e) => e.scope !== 'ALL');
           return (
             <>
-              <div className="stats">
-                <Stat label="Revenue" value={`${currency} ${formatMoney(is.values[fw.revenueId] ?? 0)}`} hint={`FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}`} />
-                <Stat label={framework === 'IND_AS' ? 'Profit for the year' : 'Net income'} value={`${currency} ${formatMoney(is.profit)}`} tone={is.profit < 0 ? 'neg' : 'pos'} />
-                <Stat label="Cash & equivalents" value={`${currency} ${formatMoney(bal(fw.cashKey))}`} />
-                <Stat label="Receivables" value={`${currency} ${formatMoney(bal(fw.receivablesKey))}`} />
-                <Stat label="Payables" value={`${currency} ${formatMoney(bal(fw.payablesKey))}`} />
+              <TileGrid kind="stat" role="group" aria-label="Key figures">
+                <Stat label="Revenue" value={formatMoney(is.values[fw.revenueId] ?? 0)} unit={currency} hint={`FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}`} />
+                <Stat label={framework === 'IND_AS' ? 'Profit for the year' : 'Net income'} value={formatMoney(is.profit)} unit={currency} tone={is.profit < 0 ? 'neg' : 'pos'} />
+                <Stat label="Cash & equivalents" value={formatMoney(bal(fw.cashKey))} unit={currency} />
+                <Stat label="Receivables" value={formatMoney(bal(fw.receivablesKey))} unit={currency} />
+                <Stat label="Payables" value={formatMoney(bal(fw.payablesKey))} unit={currency} />
                 <Stat label="Balance sheet" value={bs.balanced ? 'Balanced' : 'OUT OF BALANCE'} tone={bs.balanced ? 'pos' : 'neg'} hint={`Total ${currency} ${formatMoney(bs.totalAssets)}`} />
-              </div>
+              </TileGrid>
 
-              <div className="grid2">
-                <Card title="Framework difference" right={<Link to="/finance/statements">Statements →</Link>}>
+              <TileGrid kind="chart">
+                <Card span={2} title="Framework difference" right={<Link to="/finance/statements">Statements →</Link>}>
                   <table className="tbl compact">
                     <tbody>
                       <tr><td>{FRAMEWORKS.IND_AS.name} profit</td><td className="r"><Amt v={indProfit} /></td></tr>
@@ -54,7 +54,7 @@ export default function Dashboard() {
                     </ul>
                   )}
                 </Card>
-                <Card title="Latest postings" right={<Link to="/finance/journal">Register →</Link>}>
+                <Card span={2} title="Latest postings" right={<Link to="/finance/journal">Register →</Link>}>
                   <table className="tbl compact">
                     <tbody>
                       {entries.slice(-6).reverse().map((e) => (
@@ -68,7 +68,7 @@ export default function Dashboard() {
                   </table>
                   <Link className="btn primary" to="/finance/journal/new">Post journal entry</Link>
                 </Card>
-              </div>
+              </TileGrid>
             </>
           );
         }}

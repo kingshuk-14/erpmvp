@@ -1,4 +1,4 @@
-// Browser end-to-end of inventory depth in Materials: FIFO, batches, serial numbers, reservations, reorder proposals, ageing and expiry (demo data). Run against the dev harness (restart it first):
+// Browser end-to-end of inventory depth in Materials: FIFO, batches, serial numbers, reservations, reorder proposals, ageing and expiry (demo data). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node inventory.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

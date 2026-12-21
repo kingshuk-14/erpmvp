@@ -64,6 +64,7 @@ public class SdFlows implements SalesApi {
             long no = Data.lng(l, "lineNo"), open = Data.lng(l, "qtyMilli") - Data.lng(l, "deliveredMilli");
             Object want = quantities == null ? null : quantities.get(String.valueOf(no));
             if (quantities != null && !quantities.isEmpty() && want == null) continue;
+            if (want == null && (Data.str(l, "rejectionReason") != null || Data.str(l, "lineDeliveryBlock") != null)) continue;   // SD-020: rejected and delivery-blocked lines are left out unless named
             long qty = want == null ? open : Qty.milli(want);
             if (qty <= 0) continue;
             Map<String, Object> o = new LinkedHashMap<>();

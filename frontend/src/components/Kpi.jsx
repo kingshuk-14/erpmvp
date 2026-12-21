@@ -1,7 +1,5 @@
 import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
-import { Skeleton } from './States.jsx';
-import { Sparkline } from '../charts/Sparkline.jsx';
 
 const TONE_CLASS = { success: 'green', warning: 'orange', error: 'red', info: 'brown', neutral: 'gray', brand: 'maroon', green: 'green', orange: 'orange', red: 'red', brown: 'brown', gray: 'gray', maroon: 'maroon' };
 
@@ -10,39 +8,8 @@ export function StatusChip({ tone = 'neutral', children, title }) {
   return <span className={`badge ${TONE_CLASS[tone] ?? 'gray'}`} title={title}>{children}</span>;
 }
 
-/**
- * KPI tile: label, headline value, optional trend (delta text + direction up|down|flat, `good` says which direction is favourable),
- * sparkline data (plain numbers), hint, and a drill-down link. States: loading, error, notConfigured (amber), empty.
- */
-export function KpiTile({ label, value, unit, hint, delta, direction, good = 'up', spark, to, tone, loading, error, notConfigured, className = '' }) {
-  const body = (
-    <>
-      <div className="kpi-label">{label}</div>
-      {loading ? <Skeleton h={28} w="60%" style={{ margin: '6px 0' }} />
-        : notConfigured ? <div className="kpi-nc"><Icon name="alert" size={16} /> {typeof notConfigured === 'string' ? notConfigured : 'Not configured'}</div>
-        : error ? <div className="kpi-err"><Icon name="x-circle" size={16} /> {typeof error === 'string' ? error : 'Unavailable'}</div>
-        : (
-          <div className="kpi-main">
-            <span className="kpi-value num">{value ?? '–'}{unit && <span className="kpi-unit"> {unit}</span>}</span>
-            {spark && spark.length > 1 && <Sparkline data={spark} label={`${label} trend`} className="kpi-spark" />}
-          </div>
-        )}
-      {!loading && !error && !notConfigured && (delta || hint) && (
-        <div className="kpi-foot">
-          {delta && (
-            <span className={`kpi-delta ${direction === 'flat' || !direction ? 'flat' : direction === good ? 'fav' : 'unfav'}`}>
-              <Icon name={direction === 'up' ? 'arrow-up' : direction === 'down' ? 'arrow-down' : 'minus'} size={12} />
-              <span className="sr-only">{direction === 'up' ? 'Up' : direction === 'down' ? 'Down' : 'No change'}: </span>{delta}
-            </span>
-          )}
-          {hint && <span className="kpi-hint">{hint}</span>}
-        </div>
-      )}
-    </>
-  );
-  const cls = `kpi ${tone ? `kpi-${tone}` : ''} ${to ? 'kpi-link' : ''} ${className}`;
-  return to ? <Link to={to} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
-}
+/** KPI tile: the shared StatTile (components/Tile.jsx); the old name is kept so pages and tests keep working. */
+export { StatTile as KpiTile } from './Tile.jsx';
 
 /** SAP-style object page header: title, subtitle, status chip(s), key attributes, actions, optional tabs below. */
 export function ObjectHeader({ title, subtitle, status, attributes = [], actions, back, children }) {

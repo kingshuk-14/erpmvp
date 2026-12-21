@@ -170,6 +170,8 @@ public class DeterminationService {
     private static final String[][] DEFAULT_RULES = {
         {"GR_FOR_PO", "INVENTORY", "140100"}, {"GR_FOR_PO", "GR_IR_CLEARING", "230600"},
         {"GR_SERVICE", "EXPENSE", "550400"}, {"GR_SERVICE", "GR_IR_CLEARING", "230600"},
+        // A-764: GR_SERVICE_SUSPENSE has NO starter account for SERVICE_SUSPENSE on purpose (only the GR/IR side is mapped): a blank service type is refused until the owner maps the key.
+        {"GR_SERVICE_SUSPENSE", "GR_IR_CLEARING", "230600"},
         {"INVOICE_RECEIPT", "GR_IR_CLEARING", "230600"}, {"INVOICE_RECEIPT", "INPUT_TAX", "170100"}, {"INVOICE_RECEIPT", "AP_RECON", "220100"},
         {"SALES_BILLING", "AR_RECON", "150100"}, {"SALES_BILLING", "REVENUE", "410100"}, {"SALES_BILLING", "OUTPUT_TAX", "230100"},
         {"VENDOR_PAYMENT", "AP_RECON", "220100"}, {"VENDOR_PAYMENT", "BANK", "160200"},
@@ -180,7 +182,7 @@ public class DeterminationService {
         {"ASSET_ACQUISITION", "ASSET_COST", "110100"}, {"ASSET_ACQUISITION", "ASSET_CLEARING", "230800"},
         {"ASSET_DISPOSAL", "ACCUMULATED_DEPRECIATION", "110900"}, {"ASSET_DISPOSAL", "DISPOSAL_CLEARING", "160200"}, {"ASSET_DISPOSAL", "DISPOSAL_LOSS", "550700"},
         {"ASSET_DISPOSAL", "ASSET_COST", "110100"}, {"ASSET_DISPOSAL", "DISPOSAL_GAIN", "420400"},
-        {"ASSET_REVALUATION", "ASSET_COST", "110100"}, {"ASSET_REVALUATION", "REVALUATION_RESERVE", "320300"}, {"ASSET_REVALUATION", "REVALUATION_LOSS", "550800"},
+        {"ASSET_REVALUATION", "ASSET_COST", "110100"}, {"ASSET_REVALUATION", "REVALUATION_RESERVE", "320300"}, {"ASSET_REVALUATION", "REVALUATION_LOSS", "551000"},
         {"GI_DELIVERY", "COGS", "510700"}, {"GI_DELIVERY", "INVENTORY", "140100"},
         {"GI_COST_OBJECT", "CONSUMPTION", "510600"}, {"GI_COST_OBJECT", "INVENTORY", "140100"},
         {"INVENTORY_ADJUSTMENT", "INVENTORY", "140100"}, {"INVENTORY_ADJUSTMENT", "INVENTORY_DIFFERENCE", "510800"},
@@ -195,13 +197,26 @@ public class DeterminationService {
         {"FX_REVALUATION", "FX_REVAL_ADJ_AR", "170600"}, {"FX_REVALUATION", "FX_REVAL_ADJ_AP", "230700"},
         {"FX_REVALUATION", "FX_UNREALISED_GAIN", "420300"}, {"FX_REVALUATION", "FX_UNREALISED_LOSS", "550600"},
         {"FX_REALISED", "FX_REALISED_GAIN", "420500"}, {"FX_REALISED", "FX_REALISED_LOSS", "550900"},
-        // TDS (WP-02): DEMO mapping of the receivable to the default chart's "TDS / TCS receivable". No write-off expense account is mapped on purpose: a write-off refuses until Finance chooses one.
+        // TDS (WP-02): DEMO mapping of the receivable to the default chart's "TDS / TCS receivable". The write-off expense is mapped to 550800 below (A-724).
         {"VENDOR_PAYMENT_TDS", "AP_RECON", "220100"}, {"VENDOR_PAYMENT_TDS", "BANK", "160200"}, {"VENDOR_PAYMENT_TDS", "TDS_PAYABLE", "230400"},   // WP-03 DEMO mapping to the default chart's "TDS payable"
         {"TDS_CHALLAN_DEPOSIT", "TDS_PAYABLE", "230400"}, {"TDS_CHALLAN_DEPOSIT", "BANK", "160200"},
         {"TDS_RECEIVABLE_BOOK", "TDS_RECEIVABLE", "170500"}, {"TDS_RECEIVABLE_BOOK", "AR_RECON", "150100"}, {"TDS_RECEIVABLE_WRITEOFF", "TDS_RECEIVABLE", "170500"},
+        // A-724 (CA, 2026-12-08): the write-off expense is account 550800 "TDS written off" (Alphaxine: "Miscellaneous expenses written off"). Never a receivable or a revenue account, never netted against revenue.
+        {"TDS_RECEIVABLE_WRITEOFF", "TDS_WRITEOFF_EXPENSE", "550800"},
+        // A-32 (CA, 2026-12-08): retention is a separate receivable, never netted against work done. DEMO mapping to a new asset account; the owner maps Alphaxine's own account.
+        {"PROJECT_STAGE_BILLING", "AR_RECON", "150100"}, {"PROJECT_STAGE_BILLING", "RETENTION_RECEIVABLE", "150300"}, {"PROJECT_STAGE_BILLING", "REVENUE", "410100"}, {"PROJECT_STAGE_BILLING", "OUTPUT_TAX", "230100"},
+        // A-1302 payables (DEMO mappings to the default chart; the owner maps Alphaxine's own accounts, per expense category with the material group)
+        {"AP_NONPO_INVOICE", "EXPENSE", "550400"}, {"AP_NONPO_INVOICE", "INPUT_TAX", "170100"}, {"AP_NONPO_INVOICE", "AP_RECON", "220100"},
+        {"AP_NONPO_CREDIT", "EXPENSE", "550400"}, {"AP_NONPO_CREDIT", "INPUT_TAX", "170100"}, {"AP_NONPO_CREDIT", "AP_RECON", "220100"},
+        {"VENDOR_ADVANCE", "AP_RECON", "220100"}, {"VENDOR_ADVANCE", "BANK", "160200"},
+        {"EXPENSE_CLAIM_BOOK", "EXPENSE", "550500"}, {"EXPENSE_CLAIM_BOOK", "EMPLOYEE_PAYABLE", "230500"},
+        {"EXPENSE_REIMBURSEMENT", "EMPLOYEE_PAYABLE", "230500"}, {"EXPENSE_REIMBURSEMENT", "BANK", "160200"},
+        // FI-081 (DEMO mappings; the owner maps Alphaxine's own accounts): a small difference to the miscellaneous write-off account, a deducted bank charge to bank charges
+        {"PAYMENT_DIFFERENCE_WRITEOFF", "PAYMENT_DIFFERENCE_EXPENSE", "550800"}, {"PAYMENT_DIFFERENCE_WRITEOFF", "AR_RECON", "150100"}, {"BANK_CHARGE_DEDUCTION", "BANK_CHARGE_EXPENSE", "551100"}, {"BANK_CHARGE_DEDUCTION", "AR_RECON", "150100"},
+        {"PROJECT_RETENTION_RELEASE", "AR_RECON", "150100"}, {"PROJECT_RETENTION_RELEASE", "RETENTION_RECEIVABLE", "150300"}, {"PROJECT_RETENTION_RELEASE", "OUTPUT_TAX", "230100"},
     };
     /** Example of a more specific rule: raw-material group RM books to the raw-material inventory, other groups to finished goods. */
-    private static final String[][] DEFAULT_SPECIFIC = { {"GR_SERVICE", "EXPENSE", "RENT", "550100"}, {"GR_SERVICE", "EXPENSE", "UTILITIES", "550200"}, {"GR_FOR_PO", "INVENTORY", "FG", "140200"}, {"GR_FOR_PO_STD", "INVENTORY", "FG", "140200"}, {"GI_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_RETURN_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_PRODUCTION", "INVENTORY", "FG", "140200"} };
+    private static final String[][] DEFAULT_SPECIFIC = { {"GR_SERVICE", "EXPENSE", "RENT", "550100"}, {"GR_SERVICE", "EXPENSE", "UTILITIES", "550200"}, {"GR_FOR_PO", "INVENTORY", "FG", "140200"}, {"GR_FOR_PO_STD", "INVENTORY", "FG", "140200"}, {"GI_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_RETURN_DELIVERY", "INVENTORY", "FG", "140200"}, {"GI_PRODUCTION", "INVENTORY", "FG", "140200"}, {"SALES_BILLING", "REVENUE", "INTEREST", "420100"} };
 
     /** Idempotent: adds the starter rules only when the rule table is completely empty. Returns how many were added. */
     @Transactional

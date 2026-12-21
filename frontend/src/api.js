@@ -4,10 +4,11 @@ import { getToken, clearSession } from './session.js';
 const BASE = import.meta.env.VITE_API_BASE ?? '/api/finance';
 
 export class ApiError extends Error {
-  constructor(errors, status) {
+  constructor(errors, status, requestId) {
     super(errors.join('; '));
     this.errors = errors;
     this.status = status;
+    this.requestId = requestId ?? null;
   }
 }
 
@@ -27,7 +28,12 @@ export async function http(method, path, body) {
   let data = null;
   try { data = await res.json(); } catch { /* non-JSON body */ }
   if (res.status === 401 && token) clearSession();
-  if (!res.ok) throw new ApiError(data?.errors ?? [`Request failed (HTTP ${res.status}).`], res.status);
+  if (!res.ok) {
+    // PLATFORM-066: the correlation id is in the X-Request-Id header and in the error body; a server error shows it so the user can quote it to support.
+    const requestId = data?.requestId ?? res.headers?.get?.('X-Request-Id') ?? null;
+    const errors = data?.errors ?? [`Request failed (HTTP ${res.status}).`];
+    throw new ApiError(res.status >= 500 && requestId ? [...errors, `Reference for support: ${requestId}`] : errors, res.status, requestId);
+  }
   return data;
 }
 

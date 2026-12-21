@@ -59,6 +59,12 @@ public class ReceivingService {
         this.quality = quality;
     }
 
+    private MmB2Docs b2docs;
+
+    /** Wave B2: the service entry sheet gate (MM-024). Absent in plain setups (then nothing changes). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setB2Docs(MmB2Docs b2docs) { this.b2docs = b2docs; }
+
     RecordStore store() { return stores.of("mm"); }
 
     private static Map<Long, Map<String, Object>> byNo(Doc po) {
@@ -86,6 +92,9 @@ public class ReceivingService {
             l.put("material", pl.get("material")); l.put("uom", pl.get("uom"));
             out.add(l);
         }
+        // A-766: the storage location means nothing for a service; it stays mandatory the moment any line moves stock
+        if (Data.str(d.data(), "storageLocation") == null || Data.str(d.data(), "storageLocation").isBlank())
+            if (out.stream().anyMatch(l -> !ServiceAccrual.isService(lines.get(Data.lng(l, "poLine"))))) errors.add("Storage location is required: this receipt contains a line that moves stock (only a receipt with service lines alone may leave it empty).");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Map<String, Object> m = new LinkedHashMap<>(d.data());
         m.put("lines", out);
@@ -113,9 +122,21 @@ public class ReceivingService {
             Map<String, Object> pl = poLines.get(Data.lng(l, "poLine"));
             long ordered = Data.lng(pl, "qtyMilli"), received = Data.lng(pl, "receivedMilli"), qty = Qty.milli(l, "qty");
             long allowed = ordered + ordered * tol / 10_000;
-            if (received + qty > allowed) errors.add("PO line " + Data.lng(l, "poLine") + " (" + Data.str(pl, "material") + "): ordered " + Qty.text(ordered) + ", already received " + Qty.text(received) + ", this receipt "
+            boolean unlimited = false;
+            if (config.bool(com.alphaxine.alphavyne.mm.api.MmB2.CFG_DELIVERY_COMPLETE, gr.companyCode())) {   // MM-044: tolerance of the purchasing view of the material
+                Doc pv = store().find("ref." + com.alphaxine.alphavyne.mm.api.MmB2Types.MATPURCH, String.valueOf(Data.str(pl, "material"))).filter(x -> "ACTIVE".equals(x.status())).orElse(null);
+                if (pv != null) {
+                    unlimited = Data.bool(pv.data(), "unlimitedOverDelivery");
+                    if (pv.data().get("overDeliveryBp") != null) allowed = ordered + ordered * Data.lng(pv.data(), "overDeliveryBp") / 10_000;
+                }
+            }
+            if (b2docs != null && ServiceAccrual.isService(pl) && config.bool(com.alphaxine.alphavyne.mm.api.MmB2.CFG_SES, gr.companyCode()) && b2docs.acceptedOpen(poNo, Data.lng(l, "poLine"), received) < qty)
+                errors.add("PO line " + Data.lng(l, "poLine") + ": a service is received only through an accepted service entry sheet (configuration " + com.alphaxine.alphavyne.mm.api.MmB2.CFG_SES + "); " + Qty.text(Math.max(0, b2docs.acceptedOpen(poNo, Data.lng(l, "poLine"), received))) + " is accepted and not yet received.");
+            if (!unlimited && received + qty > allowed) errors.add("PO line " + Data.lng(l, "poLine") + " (" + Data.str(pl, "material") + "): ordered " + Qty.text(ordered) + ", already received " + Qty.text(received) + ", this receipt "
                     + Qty.text(qty) + " exceeds the order" + (tol > 0 ? " even with the " + tol / 100.0 + "% over-delivery tolerance" : " (over-delivery tolerance is 0; see configuration " + MmConfigKeys.OVER_DELIVERY + ")") + ".");
         }
+        if ((sloc == null || sloc.isBlank()) && Data.lines(gr.data()).stream().anyMatch(l -> !ServiceAccrual.isService(poLines.get(Data.lng(l, "poLine")))))
+            errors.add("Storage location is required: this receipt contains a line that moves stock (A-766).");
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
 
         Map<String, long[]> std = new LinkedHashMap<>();   // class -> {std value, order value}
@@ -128,12 +149,12 @@ public class ReceivingService {
             String material = Data.str(pl, "material");
             if (ServiceAccrual.isService(pl)) {   // WP-05: no stock; expense against GR/IR and an actual on the cost object, below
                 if (accrual == null) throw new PlatformException.Conflict("Service lines cannot be received here (service accrual is not available).");
-                l.put("lineKind", ServiceAccrual.SERVICE); l.put("orderValue", orderValue); l.put("serviceType", ServiceAccrual.serviceType(pl)); l.put("costObjectType", Data.str(pl, "costObjectType")); l.put("costObject", Data.str(pl, "costObject"));
+                l.put("lineKind", ServiceAccrual.SERVICE); l.put("orderValue", orderValue); l.put("serviceType", ServiceAccrual.unclassified(pl) ? "" : ServiceAccrual.serviceType(pl)); l.put("costObjectType", Data.str(pl, "costObjectType")); l.put("costObject", Data.str(pl, "costObject"));
                 services.add(Map.of("receipt", l, "order", pl));
                 lines.add(l);
                 continue;
             }
-            boolean inspect = quality.inspect(inspection, material, plant);
+            boolean inspect = quality.inspect(inspection, material, plant, Data.str(po.data(), "vendor"), gr.number());
             String into = inspect ? quality.qualitySloc() : sloc;
             StockService.Moved mv = stock.receive(material, plant, into, qty, orderValue, gr.number(), by.username(), Tracking.Track.of(l));
             l.put("stockSloc", into);
@@ -173,7 +194,15 @@ public class ReceivingService {
         }
         if (!services.isEmpty()) data.putAll(accrual.receive(gr, poNo, gr.currency() == null ? Data.str(po.data(), "currency") : gr.currency(), date, services, by));
         purchases.updateOrder(poNo, by.username(), pls -> {
-            for (Map<String, Object> l : Data.lines(gr.data())) for (Map<String, Object> pl : pls) if (Data.lng(pl, "lineNo") == Data.lng(l, "poLine")) pl.put("receivedMilli", Data.lng(pl, "receivedMilli") + Qty.milli(l, "qty"));
+            boolean dc = config.bool(com.alphaxine.alphavyne.mm.api.MmB2.CFG_DELIVERY_COMPLETE, gr.companyCode());
+            for (Map<String, Object> l : Data.lines(gr.data())) for (Map<String, Object> pl : pls) if (Data.lng(pl, "lineNo") == Data.lng(l, "poLine")) {
+                pl.put("receivedMilli", Data.lng(pl, "receivedMilli") + Qty.milli(l, "qty"));
+                if (dc) {   // MM-044: the delivery-completed indicator, or an under-delivery within the tolerance, closes the line for receipt
+                    long under = store().find("ref." + com.alphaxine.alphavyne.mm.api.MmB2Types.MATPURCH, String.valueOf(Data.str(pl, "material"))).filter(x -> "ACTIVE".equals(x.status())).map(x -> Data.lng(x.data(), "underDeliveryBp")).orElse(0L);
+                    long ord = Data.lng(pl, "qtyMilli");
+                    if (Data.bool(l, "deliveryCompleted") || (under > 0 && Data.lng(pl, "receivedMilli") >= ord - ord * under / 10_000)) pl.put("deliveryCompleted", true);
+                }
+            }
             return pls;
         });
         links.link(new DocumentRef("MM_PO", poNo), new DocumentRef(SOURCE_GR, gr.number()), DocumentLinks.Kind.FOLLOW_ON, gr.companyCode(), by.username());
@@ -205,7 +234,7 @@ public class ReceivingService {
             data.put(k.equals("fiNumber") ? "fiReversal" : "fiReversalStd", r.documentId());
         }
         purchases.updateOrder(poNo, by.username(), pls -> {
-            for (Map<String, Object> l : Data.lines(gr.data())) for (Map<String, Object> pl : pls) if (Data.lng(pl, "lineNo") == Data.lng(l, "poLine")) pl.put("receivedMilli", Data.lng(pl, "receivedMilli") - Qty.milli(l, "qty"));
+            for (Map<String, Object> l : Data.lines(gr.data())) for (Map<String, Object> pl : pls) if (Data.lng(pl, "lineNo") == Data.lng(l, "poLine")) { pl.put("receivedMilli", Data.lng(pl, "receivedMilli") - Qty.milli(l, "qty")); pl.remove("deliveryCompleted"); }
             return pls;
         });
         data.put("reversalReason", reason);

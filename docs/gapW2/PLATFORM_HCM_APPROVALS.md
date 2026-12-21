@@ -1,0 +1,22 @@
+# Wave 2 PLATFORM + HCM: approvals raised (A-2000 to A-2009)
+
+Raised by the agent for branch `gapW2-platform-hcm`. Each feature is built behind a switch that is off by default, with the default shown below; nothing here is live until the owner decides. `docs/APPROVALS_REQUIRED.md` is not edited (integrator merges these rows).
+
+| ID | Decision needed | Default built | Rows |
+|---|---|---|---|
+| A-2000 | Malware scanner for uploaded files: which product, and whether uploads without a scan may be allowed. | `documents.upload.scan_required` = true; no scanner is connected, so uploads are refused until a scanner bean exists or the owner sets the switch to false. | PLATFORM-096 |
+| A-2001 | How long the read-access log is kept (days) and which record kinds are logged. | `privacy.readlog.retention_days` = 365 placeholder, kinds empty (nothing logged until chosen). | PLATFORM-043, HCM-025 |
+| A-2002 | Service accounts for machine integrations: who may create them, maximum lifetime, whether any permission set above read is allowed. | Off (`iam.svcaccount.enabled`); never ADMIN; secret shown once; token lifetime and maximum age from config. | PLATFORM-019 (partial) |
+| A-2003 | Emergency (firefighter) access: which roles may be requested, maximum minutes, who approves. | Off; requester cannot approve; third-person review after use. | PLATFORM-010 |
+| A-2004 | Which events may leave the system through webhooks and to which hosts. | Off; `events.webhooks.topics_allowed` and `allowed_hosts` empty means nothing is sent; https only. | PLATFORM-112 |
+| A-2005 | Inbound integration channels (who may post, signature scheme per channel). | Off; no channel listed, default handler publishes an event only. | PLATFORM-111 |
+| A-2006 | BI feed without a read replica: acceptable load on the live database, maximum rows per page. | Off (`records.feed.enabled`); page size from config. | PLATFORM-104 |
+| A-2007 | Retention periods for delivered outbox, webhook deliveries and processed inbound messages. | Off; no days set means nothing is deleted. | PLATFORM-073 |
+| A-2008 | Who may place and lift a legal hold. | Placing needs `privacy.legalhold.manage`; lifting needs a second person (four eyes); a hold stops erasure and retention runs. | PLATFORM-072 |
+| A-2009 | Legal weight of offer acceptance by link (click with typed name; internal evidence, not a qualified e-signature). | Off (`hcm.offer.e_acceptance.enabled`); link valid `hcm.offer.e_acceptance.valid_days` (7), never beyond the offer's valid-until date. | HCM-059 |
+| A-2010 | Approval by link: validity of a link in hours, and whether a decision without a sign-in is ever allowed. | `workflow.approval_link.enabled` off; validity 48 h placeholder (`workflow.approval_link.valid_hours`); the link only opens for the same signed-in approver who can still decide; one decision per link; signing secret from the secret store (`workflow.approval_link.secret_ref`), fail closed if missing. | PLATFORM-052 |
+| A-2011 | SCIM provisioning: which identity provider may call it, which groups map to which roles, and whether deactivation on removal is wanted. | `iam.scim.enabled` off; `iam.scim.group_roles` empty (users are created with no roles); never grants ADMIN; delete only deactivates; needs a service account holding `iam.scim.provision`. | PLATFORM-019 |
+| A-2012 | Bank-account encryption: key owner, rotation period, and when to run the one-time migration of existing rows. | `hcm.bank.encrypt_enabled` off; dual read (plain and encrypted both readable); migration is a manual action (`hcm.bankencrypt.run`); saving is refused when the flag is on and no key works. | PLATFORM-125, HCM bank data |
+| A-2013 | Translation content: which languages are supported and who supplies and reviews the texts. | No text ships; translation tables are reference data (`UI_TEXT`, `MASTER_TEXT`); a missing text falls back to English. | PLATFORM-083, 084 |
+| A-2014 | Shared holiday calendar adopted by HCM leave and working-day counting, and a fiscal year variant used by Finance lookups. | `hcm.calendar.code` empty (HCM keeps its own holidays); `fi.fiscal.variant` empty; a named but missing calendar or variant fails closed (no silent fallback). | PLATFORM-033, 094, 032 |
+| A-2015 | Account preferences applied across the application (theme, density, landing page, language). | Stored per user; applied at sign-in only if the user saved them; landing page must be an in-app path and only applies when opening the launcher. | PLATFORM-103, 085, 086 |

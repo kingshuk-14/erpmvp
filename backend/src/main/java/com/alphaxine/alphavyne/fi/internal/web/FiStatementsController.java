@@ -47,4 +47,21 @@ public class FiStatementsController {
             @RequestParam(name = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return reports.drillDown(CompanyScope.require(company), framework, key, from, to);
     }
+
+    /** Ind AS and US GAAP ledgers over the same posting set (FI-006): per account the common part, each ledger's own adjustments and the difference. */
+    @GetMapping("/ledger-reconciliation")
+    @RequirePermission(FiPermissions.REPORT_READ)
+    public ReportService.LedgerReconciliation ledgerReconciliation(@RequestParam("company") String company,
+            @RequestParam(name = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return reports.ledgerReconciliation(CompanyScope.require(company), from, to);
+    }
+
+    /** The same reconciliation as a CSV with the label and a blank sign-off block for the chartered accountant. */
+    @GetMapping("/ledger-reconciliation/export")
+    @RequirePermission(FiPermissions.REPORT_READ)
+    public java.util.Map<String, Object> ledgerReconciliationExport(@RequestParam("company") String company,
+            @RequestParam(name = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        ReportService.LedgerReconciliation r = reports.ledgerReconciliation(CompanyScope.require(company), from, to);
+        return com.alphaxine.alphavyne.platform.common.records.Data.mapOf("filename", "ledger-reconciliation-" + company + "-" + to + ".csv", "mediaType", "text/csv", "content", reports.ledgerReconciliationCsv(r));
+    }
 }

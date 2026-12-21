@@ -48,7 +48,7 @@ public class IntercompanyService {
     public Doc beforeSave(Doc d) {
         List<String> cs = companies(d);
         List<String> errors = new ArrayList<>();
-        if (cs.size() < 2) errors.add("Name at least two group companies.");
+        if (cs.isEmpty()) errors.add("Name at least one group company (a single-entity group has no pairs to eliminate: the run then reports nothing to eliminate).");
         if (cs.stream().distinct().count() != cs.size()) errors.add("A company is named twice.");
         for (String c : cs) {
             Company co = ledger.company(c).orElse(null);
@@ -88,7 +88,7 @@ public class IntercompanyService {
         LocalDate asOf = LocalDate.parse(Data.str(d.data(), "asOf"));
         String group = Data.str(d.data(), "groupCurrency");
         Map<String, String> partners = partnerMap();
-        if (partners.isEmpty()) throw new PlatformException.Invalid("No intercompany partners are configured (Admin Console, Reference data, Intercompany partners).");
+        // FI-010 (pilot decision): the engine stays and runs with no partner configured; it then has nothing to eliminate and says so (built, not exercised), it does not fail.
         List<Object> pairs = new ArrayList<>(), entries = new ArrayList<>();
         long unmatched = 0;
         for (String a : cs) for (String b : cs) {
@@ -113,7 +113,10 @@ public class IntercompanyService {
                 pairs.add(Data.mapOf("receivableCompany", a, "payableCompany", b, "currency", cur, "receivable", r, "payable", p, "eliminated", elim, "difference", diff, "eliminatedGroup", groupAmount, "status", diff == 0 ? "MATCHED" : "DIFFERENCE"));
             }
         }
-        return d.put("pairs", pairs).put("entries", entries).put("unmatched", unmatched).put("calculatedAsOf", asOf.toString());
+        Doc out = d.put("pairs", pairs).put("entries", entries).put("unmatched", unmatched).put("calculatedAsOf", asOf.toString());
+        if (partners.isEmpty()) out = out.put("noPartners", true).put("note", "No intercompany partners are configured (Admin Console, Reference data, Intercompany partners), so there is nothing to eliminate. The engine is built and has not been exercised against real intercompany balances.");
+        else out = out.put("noPartners", false).put("note", null);
+        return out;
     }
 
     // ---- consolidated trial balance ----------------------------------------------------------------------------------------------------

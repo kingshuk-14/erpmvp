@@ -27,7 +27,7 @@ class SchedulerTest {
         CountDownLatch inside = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicInteger runs = new AtomicInteger();
         ScheduledJob slow = job("slow", () -> { runs.incrementAndGet(); inside.countDown(); try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } });
-        JobScheduler replicaA = new JobScheduler(lock, List.of(slow), false, "slow"), replicaB = new JobScheduler(lock, List.of(slow), false, "slow");
+        JobScheduler replicaA = new JobScheduler(lock, List.of(slow), false, "slow", List.of()), replicaB = new JobScheduler(lock, List.of(slow), false, "slow", List.of());
         Outcome[] a = new Outcome[1];
         Thread t = new Thread(() -> a[0] = replicaA.tick("slow"));
         t.start();
@@ -41,7 +41,7 @@ class SchedulerTest {
 
     @Test void aFailingJobIsReportedAndReleasesTheLock() {
         var lock = new InMemoryClusterLock();
-        JobScheduler s = new JobScheduler(lock, List.of(job("bad", () -> { throw new IllegalStateException("boom"); }), job("ok", () -> {})), false, "bad,ok");
+        JobScheduler s = new JobScheduler(lock, List.of(job("bad", () -> { throw new IllegalStateException("boom"); }), job("ok", () -> {})), false, "bad,ok", List.of());
         assertEquals(Outcome.FAILED, s.tick("bad"));
         assertEquals(Outcome.FAILED, s.tick("bad"), "not stuck locked");
         assertEquals(Outcome.RAN, s.tick("ok"));
@@ -53,11 +53,11 @@ class SchedulerTest {
         AtomicInteger on = new AtomicInteger(), off = new AtomicInteger();
         ScheduledJob fast = new ScheduledJob() { public String name() { return "on"; } public Duration interval() { return Duration.ofMillis(10); } public void run() { on.incrementAndGet(); } };
         ScheduledJob other = new ScheduledJob() { public String name() { return "off"; } public Duration interval() { return Duration.ofMillis(10); } public void run() { off.incrementAndGet(); } };
-        JobScheduler disabled = new JobScheduler(new InMemoryClusterLock(), List.of(fast), false, "on");
+        JobScheduler disabled = new JobScheduler(new InMemoryClusterLock(), List.of(fast), false, "on", List.of());
         disabled.run(null);
         Thread.sleep(1300);
         assertEquals(0, on.get(), "alphavyne.jobs.enabled=false: no timer");
-        JobScheduler s = new JobScheduler(new InMemoryClusterLock(), List.of(fast, other), true, " on ");
+        JobScheduler s = new JobScheduler(new InMemoryClusterLock(), List.of(fast, other), true, " on ", List.of());
         s.run(null);
         long end = System.currentTimeMillis() + 8000;
         while (on.get() == 0 && System.currentTimeMillis() < end) Thread.sleep(50);
@@ -72,10 +72,10 @@ class SchedulerTest {
     @Test void aListedJobWithAStartupProblemStopsTheSchedulerAndAnUnlistedOneDoesNot() {
         ScheduledJob bad = new ScheduledJob() { public String name() { return "bad"; } public Duration interval() { return Duration.ofSeconds(1); } public void run() { }
             public String startupProblem() { return "not scoped"; } };
-        IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> new JobScheduler(new InMemoryClusterLock(), List.of(bad), true, "bad").run(null));
+        IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> new JobScheduler(new InMemoryClusterLock(), List.of(bad), true, "bad", List.of()).run(null));
         assertTrue(e.getMessage().contains("bad") && e.getMessage().contains("not scoped"), e.getMessage());
-        new JobScheduler(new InMemoryClusterLock(), List.of(bad), true, "outbox-dispatch").run(null);   // not listed: fine
-        new JobScheduler(new InMemoryClusterLock(), List.of(bad), false, "bad").run(null);              // jobs disabled: nothing is scheduled
+        new JobScheduler(new InMemoryClusterLock(), List.of(bad), true, "outbox-dispatch", List.of()).run(null);   // not listed: fine
+        new JobScheduler(new InMemoryClusterLock(), List.of(bad), false, "bad", List.of()).run(null);              // jobs disabled: nothing is scheduled
     }
 
     /** WP-12 item 7: only outbox-dispatch is on by default; the three optional sourcing/materials jobs are off and mm-reorder has no scope by default. */

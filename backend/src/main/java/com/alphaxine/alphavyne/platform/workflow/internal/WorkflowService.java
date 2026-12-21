@@ -10,6 +10,9 @@ import com.alphaxine.alphavyne.platform.common.records.RecordStore;
 import com.alphaxine.alphavyne.platform.common.records.RecordStores;
 import com.alphaxine.alphavyne.platform.security.PermissionDef;
 import com.alphaxine.alphavyne.platform.security.PermissionProvider;
+import com.alphaxine.alphavyne.platform.config.api.ConfigApi;
+import com.alphaxine.alphavyne.platform.events.api.EventPublisher;
+import com.alphaxine.alphavyne.platform.workflow.api.ApproverRelation;
 import com.alphaxine.alphavyne.platform.workflow.api.ApprovalApi;
 import java.time.Clock;
 import java.time.Instant;
@@ -31,7 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class WorkflowService implements ApprovalApi {
-    public static final String CHAIN = "CHAIN", REQUEST = "REQUEST", CHAIN_RANGE = "WF_CHAIN", REQUEST_RANGE = "WF_REQUEST";
+    public static final String CHAIN = "CHAIN", REQUEST = "REQUEST", CHAIN_RANGE = "WF_CHAIN", REQUEST_RANGE = "WF_REQUEST",
+            DELEGATION = "DELEGATION", DELEGATION_RANGE = "WF_DELEGATION";
 
     private final RecordStores stores;
     private final NumberingApi numbering;
@@ -53,7 +57,29 @@ public class WorkflowService implements ApprovalApi {
 
     // ---- chains -----------------------------------------------------------------------------------------------------------------
 
-    public record StepIn(Integer level, String permission, String label) {}
+    /** {@code group} and {@code mode} (ANY or ALL, default ALL) make consecutive steps parallel when workflow.parallel_levels.enabled is on. */
+    public record StepIn(Integer level, String permission, String label, String relation, String group, String mode) {
+        public StepIn(Integer level, String permission, String label) { this(level, permission, label, null, null, null); }
+        public StepIn(Integer level, String permission, String label, String relation) { this(level, permission, label, relation, null, null); }
+    }
+
+    private List<ApproverRelation> relations = List.of();
+    private ConfigApi config;
+    private EventPublisher events;
+
+    /** Optional collaborators (setter injection keeps the constructor stable for the many manual wirings): relations a step may name, configuration, events. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCollaborators(List<ApproverRelation> relations, ConfigApi config, EventPublisher events) {
+        this.relations = relations == null ? List.of() : relations; this.config = config; this.events = events;
+    }
+
+    boolean flag(String key) { return config != null && config.bool(key, "*"); }
+
+    long number(String key) { return config == null ? 0 : config.number(key, "*"); }
+
+    EventPublisher events() { return events; }
+
+    List<ApproverRelation> relations() { return relations; }
 
     public record ChainIn(String docType, String company, String currency, Long minAmount, Long maxAmount, List<StepIn> steps, String description, Boolean active) {}
 
@@ -101,7 +127,28 @@ public class WorkflowService implements ApprovalApi {
         for (StepIn s : src) {
             lvl++;
             if (s.permission() == null || !knownPermissions.contains(s.permission())) errors.add("Step " + lvl + ": permission " + s.permission() + " is not in the permission catalogue.");
-            steps.add(Data.mapOf("level", (long) lvl, "permission", s.permission(), "label", s.label() == null || s.label().isBlank() ? "Level " + lvl : s.label().trim()));
+            Map<String, Object> st = Data.mapOf("level", (long) lvl, "permission", s.permission(), "label", s.label() == null || s.label().isBlank() ? "Level " + lvl : s.label().trim());
+            if (s.relation() != null && !s.relation().isBlank()) {
+                if (relations.stream().noneMatch(r -> r.relation().equals(s.relation().trim()))) errors.add("Step " + lvl + ": relation " + s.relation() + " is not offered by any module.");
+                st.put("relation", s.relation().trim());
+            }
+            if (s.group() != null && !s.group().isBlank()) {
+                if (!s.group().trim().matches("[A-Za-z0-9_]{1,20}")) errors.add("Step " + lvl + ": group must be 1 to 20 letters, digits or underscores.");
+                st.put("group", s.group().trim());
+                String mode = s.mode() == null || s.mode().isBlank() ? "ALL" : s.mode().trim().toUpperCase();
+                if (!mode.equals("ANY") && !mode.equals("ALL")) errors.add("Step " + lvl + ": mode must be ANY or ALL.");
+                st.put("mode", mode);
+            }
+            steps.add(st);
+        }
+        String prevGroup = null; java.util.Set<String> closedGroups = new java.util.HashSet<>(); Map<String, String> groupMode = new LinkedHashMap<>();
+        for (Map<String, Object> st : steps) {
+            String g = Data.str(st, "group");
+            if (g == null) { if (prevGroup != null) closedGroups.add(prevGroup); prevGroup = null; continue; }
+            if (!g.equals(prevGroup)) { if (prevGroup != null) closedGroups.add(prevGroup); if (closedGroups.contains(g)) errors.add("Group " + g + " must be made of consecutive steps."); }
+            String m = groupMode.putIfAbsent(g, Data.str(st, "mode"));
+            if (m != null && !m.equals(Data.str(st, "mode"))) errors.add("Group " + g + " mixes modes ANY and ALL.");
+            prevGroup = g;
         }
         data.put("docType", docType); data.put("company", company); data.put("currency", currency); data.put("minAmount", min);
         if (max != null) data.put("maxAmount", max);
@@ -146,6 +193,17 @@ public class WorkflowService implements ApprovalApi {
         List<Map<String, Object>> steps = (List<Map<String, Object>>) best.data().get("steps");
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("docType", docType); data.put("docId", docId); data.put("title", title); data.put("maker", maker); data.put("chain", best.number());
+        Map<String, Object> approvers = new LinkedHashMap<>();
+        if (flag(WorkflowConfigKeys.BY_RELATION)) {
+            for (Map<String, Object> st : steps) {
+                String rel = Data.str(st, "relation");
+                if (rel == null) continue;
+                String who = relations.stream().filter(r -> r.relation().equals(rel)).findFirst().flatMap(r -> r.approver(docType, docId)).orElse(null);
+                if (who == null) throw new PlatformException.Invalid("No approver could be determined for step '" + Data.str(st, "label") + "' (relation " + rel + "). Nothing was submitted; ask HR or the administrator to complete the master data.");
+                approvers.put(String.valueOf(Data.lng(st, "level")), who);
+            }
+        }
+        if (!approvers.isEmpty()) data.put("approvers", approvers);
         data.put("steps", steps); data.put("currentLevel", 1L); data.put("history", new ArrayList<>()); data.put("context", context == null ? Map.of() : context);
         Instant at = now();
         String number = numbering.next(REQUEST_RANGE, "*", 0);

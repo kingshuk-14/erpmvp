@@ -1,5 +1,6 @@
 import { formatAccounting, formatMoney } from '../modules/finance/money.js';
 import { StatusChip } from './Kpi.jsx';
+import { StatTile } from './Tile.jsx';
 import { SkeletonBlock } from './States.jsx';
 
 // The shared building blocks of the design system are re-exported here so pages can import everything from one place.
@@ -20,20 +21,10 @@ export const PageHeader = ({ title, subtitle, actions }) => (
   </div>
 );
 
-export const Card = ({ title, children, right, className = '' }) => (
-  <section className={`card ${className}`}>
-    {(title || right) && <header className="card-head"><h2>{title}</h2>{right}</header>}
-    {children}
-  </section>
-);
+export { ChartCard as Card, StatTile, TileGrid, Tile, ModuleTile } from './Tile.jsx';
 
-export const Stat = ({ label, value, hint, tone }) => (
-  <div className={`stat ${tone ?? ''}`}>
-    <div className="stat-label">{label}</div>
-    <div className="stat-value num">{value}</div>
-    {hint && <div className="stat-hint">{hint}</div>}
-  </div>
-);
+/** Legacy summary figure: now a StatTile (tone pos|neg maps to the status stripe). Put several in a <TileGrid kind="stat">. */
+export const Stat = ({ label, value, unit, hint, tone }) => <StatTile label={label} value={value} unit={unit} hint={hint} tone={tone} />;
 
 /** Legacy name of StatusChip; tones gray|green|red|orange|brown|maroon keep working. */
 export const Badge = ({ tone = 'gray', children, title }) => <StatusChip tone={tone} title={title}>{children}</StatusChip>;

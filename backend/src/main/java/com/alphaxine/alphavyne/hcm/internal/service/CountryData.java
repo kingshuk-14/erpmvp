@@ -43,6 +43,11 @@ final class CountryData {
         return out;
     }
 
+    /** Problems found in the employee's stored country data against the current rules of the country (HCM-011): the same checks as validate(), returned instead of thrown. */
+    static List<String> problems(HcmCore core, Doc d) {
+        try { validate(core, d); return List.of(); } catch (PlatformException.Invalid e) { return e.errors(); }
+    }
+
     /** Checks the employee's country data against the definitions of the country of work and stores the parsed values as {@code countryAttributes}. */
     static Doc validate(HcmCore core, Doc d) {
         List<String> errors = new ArrayList<>();
@@ -58,6 +63,10 @@ final class CountryData {
             if (v == null || v.isEmpty()) { if (Data.bool(r.data(), "required")) errors.add(label + " (" + k + ") is required for country " + country + "."); continue; }
             long max = r.data().get("maxLength") == null ? 100 : Data.lng(r.data(), "maxLength");
             if (v.length() > max) errors.add(label + " (" + k + ") is longer than " + max + " characters.");
+            long min = r.data().get("minLength") == null ? 0 : Data.lng(r.data(), "minLength");
+            if (v.length() < min) errors.add(label + " (" + k + ") is shorter than " + min + " characters.");
+            String allowed = Data.str(r.data(), "allowedValues");
+            if (allowed != null && !allowed.isBlank() && java.util.Arrays.stream(allowed.split(",")).map(String::trim).noneMatch(v::equals)) errors.add(label + " (" + k + ") must be one of: " + allowed.trim() + ".");
             String pat = Data.str(r.data(), "pattern");
             if (pat != null) {
                 try { if (!Pattern.compile(pat).matcher(v).matches()) errors.add(label + " (" + k + ") does not match the required format."); }

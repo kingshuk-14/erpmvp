@@ -15,6 +15,7 @@ const NAV = [
   ['/supplier-portal/scorecard', 'My scorecard', 'src.portal.scorecard'],
   ['/supplier-portal/queries', 'Queries and disputes', 'src.portal.query'],
   ['/supplier-portal/registration', 'My registration', 'src.portal.register'],
+  ['/supplier-portal/changes', 'Change my details', 'src.portal.supplier_change'],
 ];
 const R = '/supplier-portal';
 // Prices are entered in major units (rupees) and sent in minor units: the portal only knows the order currency's two decimals.
@@ -118,9 +119,59 @@ function EventDetail() {
               {!open && <p className="muted small">The event is {ev.status}; bids can no longer be changed.</p>}
             </Card>
           )}
+          {needsBid && open && ev.bid?.status === 'SUBMITTED' && <BidRevision ev={ev} lines={lines} run={run} st={st} />}
+          {needsBid && open && ev.bid?.status === 'DRAFT' && <BidFiles number={number} />}
         </>
       );
     }}</Async>
+  );
+}
+
+// SRC-006: a revision replaces the submitted bid when it is submitted; an alternative offer stands beside it. Both are bids of their own and start from the prices of the bid they refer to.
+function BidRevision({ ev, lines, run, st }) {
+  const [f, setF] = useState({ kind: 'REVISION', label: '', validUntil: ev.bid?.data?.validUntil ?? '', leadTimeDays: ev.bid?.data?.leadTimeDays ?? '', prices: Object.fromEntries((ev.bid?.data?.lines ?? []).map((l) => [l.rfqLine, String(l.unitPrice / 100)])) });
+  const body = (submit) => ({ header: { validUntil: f.validUntil, leadTimeDays: Number(f.leadTimeDays), [f.kind === 'REVISION' ? 'revisionOf' : 'alternativeOf']: ev.bid.number, ...(f.kind === 'ALTERNATIVE' && f.label ? { alternativeLabel: f.label } : {}) }, lines: lines.map((l) => ({ rfqLine: l.lineNo, unitPrice: toMinor(f.prices[l.lineNo]) })), submit });
+  return (
+    <Card title="Revise my bid or offer an alternative">
+      <form className="form-grid" aria-label="Revision or alternative" onSubmit={(e) => e.preventDefault()}>
+        <label>This is<select aria-label="Revision kind" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="REVISION">A revision that replaces my bid</option><option value="ALTERNATIVE">An alternative offer beside my bid</option></select></label>
+        {f.kind === 'ALTERNATIVE' && <label>What the alternative offers<input aria-label="Alternative label" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></label>}
+        {lines.map((l) => <label key={l.lineNo}>Unit price for line {l.lineNo} ({l.material}) in {ev.currency}<input aria-label={`New price line ${l.lineNo}`} inputMode="decimal" value={f.prices[l.lineNo] ?? ''} onChange={(e) => setF({ ...f, prices: { ...f.prices, [l.lineNo]: e.target.value } })} /></label>)}
+        <label>Bid valid until<input aria-label="New valid until" placeholder="YYYY-MM-DD" value={f.validUntil} onChange={(e) => setF({ ...f, validUntil: e.target.value })} /></label>
+        <label>Delivery lead time (days)<input aria-label="New lead time" type="number" value={f.leadTimeDays} onChange={(e) => setF({ ...f, leadTimeDays: e.target.value })} /></label>
+      </form>
+      <div className="actions">
+        <button className="btn" disabled={st.busy} onClick={() => run(() => portal.bid(ev.number, body(false)), 'Saved as a draft.')}>Save draft</button>
+        <button className="btn primary" disabled={st.busy || lines.some((l) => !f.prices[l.lineNo])} onClick={() => run(() => portal.bid(ev.number, body(true)), f.kind === 'REVISION' ? 'Revision submitted; your earlier bid is replaced.' : 'Alternative submitted.')}>Submit</button>
+      </div>
+    </Card>
+  );
+}
+
+// SRC-019: files (data sheets, certificates) on the supplier's own draft bid. Needs the file switch and a storage adapter on the server.
+function BidFiles({ number }) {
+  const [tick, setTick] = useState(0);
+  const q = useQuery(() => portal.bidFiles(number), [number, tick]);
+  const [run, st] = useAction();
+  const pick = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = String(reader.result).split(',')[1] ?? '';
+      await run(() => portal.uploadBidFile(number, { name: file.name, contentType: file.type || 'application/octet-stream', base64 }), 'File attached to your bid.');
+      setTick((x) => x + 1);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+  return (
+    <Card title="Files on my bid">
+      <Feedback state={st} />
+      <Async q={q}>{(rows) => <Table label="Bid files" empty="No files attached." rows={rows.map((r) => ({ ...r, key: r.id ?? r.name }))} cols={[['name', 'File'], ['contentType', 'Type'], ['size', 'Bytes', true]]} />}</Async>
+      <label>Attach a file<input type="file" aria-label="Bid file" disabled={st.busy} onChange={pick} /></label>
+      <p className="muted small">Files can be added while your bid is a draft.</p>
+    </Card>
   );
 }
 
@@ -186,7 +237,8 @@ function OrderDetail() {
   const [run, st] = useAction();
   const [ack, setAck] = useState({ response: 'ACKNOWLEDGED', promisedDate: '', note: '' });
   const [ship, setShip] = useState({ shipDate: today(), expectedArrival: '', carrier: '', trackingRef: '', qty: {} });
-  const [inv, setInv] = useState({ invoiceNumber: '', invoiceDate: today(), amount: '', note: '' });
+  const [inv, setInv] = useState({ invoiceNumber: '', invoiceDate: today(), amount: '', note: '', docKind: 'INVOICE', creditFor: '', qty: {}, price: {}, tax: {} });
+  const invLines = (o) => o.lines.filter((l) => inv.qty[l.line]).map((l) => ({ poLine: l.line, qty: Number(inv.qty[l.line]), unitPrice: toMinor(inv.price[l.line] ?? String(l.unitPrice / 100)), taxAmount: toMinor(inv.tax[l.line] || '0') }));
   return (
     <Async q={q}>{(o) => (
       <>
@@ -222,7 +274,20 @@ function OrderDetail() {
             <label>Note<input aria-label="Invoice note" value={inv.note} onChange={(e) => setInv({ ...inv, note: e.target.value })} /></label>
             <div className="self-end"><button className="btn primary" disabled={st.busy || !inv.invoiceNumber || !inv.amount}>Submit invoice</button></div>
           </form>
-          <p className="muted small">Submitting here does not post the invoice: the buyer checks it against the order and the goods receipt first.</p>
+          <form className="form-grid" aria-label="Invoice by line" onSubmit={async (e) => { e.preventDefault(); await run(() => portal.invoice(po, { invoiceNumber: inv.invoiceNumber, invoiceDate: inv.invoiceDate, docKind: inv.docKind, creditFor: inv.creditFor || undefined, note: inv.note || undefined, lines: invLines(o) }), 'Invoice with lines submitted.'); }}>
+            <h4>Invoice or credit memo by line</h4>
+            <label>Kind<select aria-label="Invoice kind" value={inv.docKind} onChange={(e) => setInv({ ...inv, docKind: e.target.value })}><option value="INVOICE">Invoice</option><option value="CREDIT_MEMO">Credit memo</option></select></label>
+            {inv.docKind === 'CREDIT_MEMO' && <label>Credit for invoice<input aria-label="Credit for" value={inv.creditFor} onChange={(e) => setInv({ ...inv, creditFor: e.target.value })} /></label>}
+            {o.lines.map((l) => (
+              <div key={l.line} className="form-grid" role="group" aria-label={`Invoice line ${l.line}`}>
+                <label>Quantity, line {l.line}<input aria-label={`Invoice qty line ${l.line}`} inputMode="decimal" value={inv.qty[l.line] ?? ''} onChange={(e) => setInv({ ...inv, qty: { ...inv.qty, [l.line]: e.target.value } })} /></label>
+                <label>Unit price ({o.currency})<input aria-label={`Invoice price line ${l.line}`} inputMode="decimal" placeholder={String(l.unitPrice / 100)} value={inv.price[l.line] ?? ''} onChange={(e) => setInv({ ...inv, price: { ...inv.price, [l.line]: e.target.value } })} /></label>
+                <label>Tax amount ({o.currency})<input aria-label={`Invoice tax line ${l.line}`} inputMode="decimal" value={inv.tax[l.line] ?? ''} onChange={(e) => setInv({ ...inv, tax: { ...inv.tax, [l.line]: e.target.value } })} /></label>
+              </div>
+            ))}
+            <div className="self-end"><button className="btn primary" disabled={st.busy || !inv.invoiceNumber || invLines(o).length === 0}>Send lines</button></div>
+          </form>
+          <p className="muted small">Submitting here does not post the invoice: the buyer checks it against the order and the goods receipt first. The line form needs the line switch on the buyer side; otherwise use the total above.</p>
         </Card>
       </>
     )}</Async>
@@ -278,6 +343,35 @@ function Queries() {
   );
 }
 
+const CHANGE_KINDS = ['PROFILE', 'CONTACT', 'BANK', 'TAX'];
+// SRC-023: the supplier asks for a change of its own master data; the buyer reviews it, and only the buyer's approval changes anything.
+function SupplierChanges() {
+  const [tick, setTick] = useState(0);
+  const q = useQuery(() => portal.supplierChanges(), [tick]);
+  const [run, st] = useAction();
+  const [f, setF] = useState({ changeKind: 'CONTACT', fieldName: '', currentValue: '', proposedValue: '', reason: '' });
+  return (
+    <>
+      <PageHeader title="Change my details" subtitle="Ask the buyer to change your company's contact, bank or tax details. Nothing changes until the buyer approves the request." />
+      <Feedback state={st} />
+      <Card title="New request">
+        <form className="form-grid" aria-label="Change request" onSubmit={async (e) => { e.preventDefault(); const r = await run(() => portal.raiseSupplierChange({ ...f, currentValue: f.currentValue || undefined, reason: f.reason || undefined }), 'Request sent to the buyer.'); if (r) { setF({ ...f, fieldName: '', currentValue: '', proposedValue: '', reason: '' }); setTick((x) => x + 1); } }}>
+          <label>Kind<select aria-label="Change kind" value={f.changeKind} onChange={(e) => setF({ ...f, changeKind: e.target.value })}>{CHANGE_KINDS.map((k) => <option key={k}>{k}</option>)}</select></label>
+          <label>Field *<input aria-label="Field" value={f.fieldName} onChange={(e) => setF({ ...f, fieldName: e.target.value })} /></label>
+          <label>Current value<input aria-label="Current value" value={f.currentValue} onChange={(e) => setF({ ...f, currentValue: e.target.value })} /></label>
+          <label>New value *<input aria-label="New value" value={f.proposedValue} onChange={(e) => setF({ ...f, proposedValue: e.target.value })} /></label>
+          <label>Reason<input aria-label="Reason for change" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
+          <div className="self-end"><button className="btn primary" disabled={st.busy || !f.fieldName || !f.proposedValue}>Send request</button></div>
+        </form>
+      </Card>
+      <Card title="My requests"><Async q={q}>{(rows) => (
+        <Table label="My change requests" empty="No requests yet." rows={rows.map((d) => ({ key: d.number, number: d.number, kind: d.changeKind, field: d.fieldName, proposed: d.proposedValue, status: d.status }))}
+          cols={[['number', 'Request'], ['kind', 'Kind'], ['field', 'Field'], ['proposed', 'New value'], ['status', 'Status']]} />
+      )}</Async></Card>
+    </>
+  );
+}
+
 function Registration() {
   const q = useQuery(() => portal.registration(), []);
   const [run, st] = useAction();
@@ -321,6 +415,7 @@ export default function PortalApp() {
           <Route path="scorecard" element={<Scorecard />} />
           <Route path="queries" element={<Queries />} />
           <Route path="registration" element={<Registration />} />
+          <Route path="changes" element={<SupplierChanges />} />
           <Route path="*" element={<Navigate to={R} replace />} />
         </Route>
       </Routes>

@@ -1,6 +1,6 @@
 // Generates the typed-by-JSDoc JavaScript API client from an OpenAPI 3 document.
 //   node scripts/gen-api-client.mjs [openapi.json] [out.js]
-// Default input docs/openapi/openapi.json (written offline by backend/dev-harness/OpenApiDump, or fetched from a running back end started with
+// Default input docs/openapi/openapi.json (written offline by backend/standin/OpenApiDump, or fetched from a running back end started with
 // OPENAPI_ENABLED=true: curl -s http://localhost:8080/v3/api-docs -o docs/openapi/openapi.json). Output: src/api/generated/client.js.
 // One function per operation: opName({ <pathParams>, query: {...}, body }) -> Promise, using the app's authenticated http() (bearer token, 401 handling, {"errors":[]} -> ApiError).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';

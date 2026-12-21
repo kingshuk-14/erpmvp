@@ -57,12 +57,15 @@ public class MasterDataController {
         return service.createRate(r, CurrentUser.username());
     }
 
+    private final PartnerGovernanceService governance;
+
     private final MasterDataService service;
     private final ImportService imports;
 
-    public MasterDataController(MasterDataService service, ImportService imports) {
+    public MasterDataController(MasterDataService service, ImportService imports, PartnerGovernanceService governance) {
         this.service = service;
         this.imports = imports;
+        this.governance = governance;
     }
 
     @GetMapping("/currencies")
@@ -97,6 +100,14 @@ public class MasterDataController {
     @RequirePermission(MasterDataPermissions.BP_READ)
     public PartnerView partner(@PathVariable("number") String number) { return PartnerView.of(service.partner(number)); }
 
+    @GetMapping("/business-partners/{number}/tax-id-check")
+    @RequirePermission(MasterDataPermissions.BP_READ)
+    public MasterDataService.TaxIdStatus taxIdStatus(@PathVariable("number") String number) { return service.partnerTaxIdStatus(number); }
+
+    @GetMapping("/tax-id-check")
+    @RequirePermission(MasterDataPermissions.BP_READ)
+    public MasterDataService.TaxIdStatus taxIdCheck(@RequestParam("value") String value, @RequestParam(name = "country", required = false) String country) { return service.checkTaxId(value, country); }
+
     @PostMapping("/business-partners")
     @RequirePermission(MasterDataPermissions.BP_CREATE)
     @ResponseStatus(HttpStatus.CREATED)
@@ -107,8 +118,31 @@ public class MasterDataController {
     @PutMapping("/business-partners/{number}")
     @RequirePermission(MasterDataPermissions.BP_UPDATE)
     public PartnerView updatePartner(@PathVariable("number") String number, @RequestBody MasterDataService.PartnerRequest r) {
+        if (governance != null) governance.assertDirectChangeAllowed();
         return PartnerView.of(service.updatePartner(number, r, CurrentUser.username()));
     }
+
+    public record DecisionRequest(Boolean approve, String comment) {}
+
+    @GetMapping("/business-partners/duplicates")
+    @RequirePermission(MasterDataPermissions.CHANGE_READ)
+    public List<PartnerGovernanceService.Candidate> duplicates(@RequestParam(name = "name", required = false) String name, @RequestParam(name = "taxId", required = false) String taxId,
+                                                               @RequestParam(name = "country", required = false) String country, @RequestParam(name = "except", required = false) String except) {
+        return governance.duplicates(name, taxId, country, except);
+    }
+
+    @PostMapping("/business-partners/{number}/change-requests")
+    @RequirePermission(MasterDataPermissions.BP_UPDATE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public PartnerGovernanceService.ChangeView requestChange(@PathVariable("number") String number, @RequestBody MasterDataService.PartnerRequest r) { return governance.request(number, r, CurrentUser.username()); }
+
+    @GetMapping("/change-requests")
+    @RequirePermission(MasterDataPermissions.CHANGE_READ)
+    public List<PartnerGovernanceService.ChangeView> changeRequests(@RequestParam(name = "status", required = false) String status) { return governance.changes(status); }
+
+    @PostMapping("/change-requests/{id}/decide")
+    @RequirePermission(MasterDataPermissions.CHANGE_APPROVE)
+    public PartnerGovernanceService.ChangeView decide(@PathVariable("id") long id, @RequestBody DecisionRequest r) { return governance.decide(id, Boolean.TRUE.equals(r.approve()), r.comment(), CurrentUser.username()); }
 
     @GetMapping("/materials")
     @RequirePermission(MasterDataPermissions.MATERIAL_READ)

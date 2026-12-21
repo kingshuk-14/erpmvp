@@ -8,6 +8,10 @@ import ModuleShell from '../../docs/ModuleShell.jsx';
 import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { wm } from '../../docs/docApi.js';
 
+import { W4_NAV, W4_KIND_NAV, W4_ACTION_NAV } from '../w4/specs.js';
+import { w4Routes } from '../w4/pages.jsx';
+const W4_ROUTES = w4Routes('wm');
+
 const NAV = [
   ['/wm/binstock', 'Stock per bin', 'wm.binstock.read'],
   ['/wm/visibility', 'Live visibility', 'wm.visibility.read'],
@@ -23,6 +27,9 @@ const NAV = [
   ['/wm/bin', 'Storage bins', 'wm.bin.read'],
   ['/wm/putaway', 'Putaway suggestion', 'wm.binstock.read'],
   ['/wm/picking', 'Picking', 'wm.pick.plan'],
+  ...W4_NAV.wm.map(([p, l, perm]) => [p, l, perm]),
+  ...(W4_ACTION_NAV.wm ?? []).map(([p, l, perm]) => [p, l, perm]),
+  ...W4_KIND_NAV.wm,
 ];
 const R = '/wm';
 
@@ -342,6 +349,7 @@ export default function WmApp() {
           <Route path="crossdock" element={<CrossDockInsight />} />
           <Route path="kitting" element={<Kitting />} />
           <Route path="cyclecount" element={<CycleCount />} />
+          {W4_ROUTES.map(([p, Page]) => <Route key={p} path={p} element={<Page />} />)}
           <Route path=":kind" element={<DocList module="wm" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="wm" route={R} />} />
           <Route path=":kind/:number" element={<DocDetail module="wm" route={R} extras={extras} />} />

@@ -1,9 +1,12 @@
-// Browser end-to-end of Plant Maintenance, Project System and HCM core (demo data; no payroll). Run against the dev harness (restart it first):
+// Browser end-to-end of Plant Maintenance, Project System and HCM core (demo data; no payroll). Run against the stand-in harness (restart it first):
 //   BASE=http://127.0.0.1:18080 node ops.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+// Dates relative to today so the suite does not go stale: D(n) = today + n days; M(n) = the first Monday at least 7 days ahead, + n days.
+const D = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const M = (n = 0) => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7) + n); return d.toISOString().slice(0, 10); };
 const BASE = process.env.BASE ?? 'http://127.0.0.1:18080';
 const ADMIN_PW = process.env.ADMIN_PW ?? 'Harness-Bootstrap-Pw-1';
 const DEMO_PW = 'demo-password-123';
@@ -139,7 +142,7 @@ await step('hcm: two employees with a reporting line; the org chart shows manage
 });
 await step('hcm: leave over a weekend counts working days only; another login approves; the balance shows the days taken', async () => {
   await go('/hcm/leaverequest/new');
-  await sf('Employee', EMP2); await sf('Leave type', 'ANNUAL'); await f('First day').fill('2026-12-03'); await f('Last day').fill('2026-12-08');
+  await sf('Employee', EMP2); await sf('Leave type', 'ANNUAL'); await f('First day').fill(M(-4)); await f('Last day').fill(M(1));
   await save(/Leave request LR-/);
   LR = await num(/Leave request LR-/);
   expect(/\b4\b/.test(await text(page.locator('.content'))), 'Thu to Tue = 4 working days');
@@ -150,7 +153,7 @@ await step('hcm: leave over a weekend counts working days only; another login ap
   expect(/Annual/i.test(t) && / 4 0 14$/.test(t), 'balance 18-4: ' + t);
 });
 await step('hcm: a user cannot approve their own leave (HTTP 403) and an overlapping request is refused', async () => {
-  const r = await api('/api/hcm/docs/LEAVEREQUEST', 'POST', { header: { employee: EMP2, leaveType: 'ANNUAL', fromDate: '2026-12-07', toDate: '2026-12-07' }, lines: [] });
+  const r = await api('/api/hcm/docs/LEAVEREQUEST', 'POST', { header: { employee: EMP2, leaveType: 'ANNUAL', fromDate: M(0), toDate: M(0) }, lines: [] });
   expect(r.status === 201, 'create ' + r.status);
   const s = await api(`/api/hcm/docs/LEAVEREQUEST/${r.body.number}/actions/submit`, 'POST', { params: {} });
   expect(s.status === 400 || s.status === 422, 'overlap refused, got ' + s.status);

@@ -9,6 +9,16 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { crm } from '../../docs/docApi.js';
 import { FieldInput } from '../../docs/Inputs.jsx';
 import { showValue } from '../../docs/fields.js';
+import { QuoteExtras, Renewals, Workload } from './CrmA1.jsx';
+import { a1Page } from '../a1/A1Reports.jsx';
+import { w2ActionPage } from '../w2/actions.jsx';
+import { w4ActionPage } from '../w4/actions.jsx';
+
+const CrmWinLoss = a1Page('crm-winloss'), CrmCredit = a1Page('crm-credit'), CrmTicketAnalysis = a1Page('crm-ticket-analysis'), CrmCsat = a1Page('crm-csat'), CrmHistory = a1Page('crm-history');
+const CrmKbSearch = a1Page('crm-kb-search'), CrmSuggest = a1Page('crm-ticket-suggestions'), CrmContactAccounts = a1Page('crm-contact-accounts'), CrmAccountContacts = a1Page('crm-account-contacts'), CrmTerritories = a1Page('crm-territories'), CrmNps = a1Page('crm-nps');
+const CrmTicketTime = a1Page('crm-ticket-time'), CrmSubject = a1Page('crm-subject'), CrmOptOut = w2ActionPage('crm-optout'), CrmErase = w2ActionPage('crm-erase'), CrmEmailLead = w2ActionPage('crm-email-lead'), CrmReply = w2ActionPage('crm-reply'), CrmBillTime = w2ActionPage('crm-bill-time');
+const CrmSurveyPending = a1Page('crm-survey-pending'), CrmSurveySend = w4ActionPage('crm-survey-send');
+const CrmAnalytics = a1Page('crm-analytics'), CrmDuplicates = a1Page('crm-duplicates'), CrmTasks = a1Page('crm-tasks');
 
 const NAV = [
   ['/crm/forecast', 'Pipeline forecast', 'crm.forecast.read'],
@@ -23,6 +33,42 @@ const NAV = [
   ['/crm/touch', 'Campaign touches', 'crm.touch.read'],
   ['/crm/account_link', 'Account hierarchy', 'crm.account_link.read'],
   ['/crm/customer', 'Customer 360', 'crm.customer360.read'],
+  ['/crm/account', 'Accounts', 'crm.account.read'],
+  ['/crm/entitlement', 'Service entitlements', 'crm.entitlement.read'],
+  ['/crm/quote', 'Quotes', 'crm.quote.read'],
+  ['/crm/workload', 'Ticket workload', 'crm.ticket.workload'],
+  ['/crm/renewals', 'Renewals', 'crm.renewal.read'],
+  ['/crm/analytics', 'Sales analytics', 'crm.analytics.read'],
+  ['/crm/duplicates', 'Possible duplicates', 'crm.duplicates.read'],
+  ['/crm/tasks', 'Due tasks', 'crm.tasks.read'],
+  ['/crm/winloss', 'Win/loss analysis', 'crm.winloss.read'],
+  ['/crm/credit', 'Sales credit by team member', 'crm.salescredit.read'],
+  ['/crm/ticket-analysis', 'Ticket analysis', 'crm.ticketanalysis.read'],
+  ['/crm/csat-report', 'Customer satisfaction', 'crm.csatreport.read'],
+  ['/crm/history', 'Field history', 'crm.history.read'],
+  ['/crm/oppteam', 'Opportunity teams', 'crm.oppteam.read'],
+  ['/crm/csat', 'Satisfaction surveys', 'crm.csat.read'],
+  ['/crm/survey-pending', 'Surveys to send', 'crm.survey.read'],
+  ['/crm/survey-send', 'Send a survey', 'crm.survey.send'],
+  ['/crm/nps', 'Net promoter score', 'crm.csatreport.read'],
+  ['/crm/contact_link', 'Contact links (several accounts)', 'crm.contact_link.read'],
+  ['/crm/account-contacts', 'Contacts of an account', 'crm.contact.read'],
+  ['/crm/contact-accounts', 'Accounts of a contact', 'crm.contact.read'],
+  ['/crm/installed_asset', 'Installed assets', 'crm.installed_asset.read'],
+  ['/crm/kb_article', 'Knowledge articles', 'crm.kb_article.read'],
+  ['/crm/kb-search', 'Knowledge base search', 'crm.kb.search'],
+  ['/crm/suggestions', 'Suggestions for a ticket', 'crm.kb.search'],
+  ['/crm/territories', 'Territories', 'crm.territory.report'],
+  ['/crm/target_group', 'Target groups', 'crm.target_group.read'],
+  ['/crm/mailing', 'Mailings', 'crm.mailing.read'],
+  ['/crm/opt-out', 'Record an opt-out', 'crm.consent.optout'],
+  ['/crm/subject', 'Data held about a person', 'crm.subject.export'],
+  ['/crm/erase', 'Erase a person', 'crm.subject.erase'],
+  ['/crm/email-lead', 'Lead from an e-mail', 'crm.lead.intake'],
+  ['/crm/ticket_time', 'Ticket time', 'crm.ticket_time.read'],
+  ['/crm/ticket-time-report', 'Time and cost report', 'crm.tickettime.report'],
+  ['/crm/bill-time', 'Bill ticket time', 'crm.tickettime.bill'],
+  ['/crm/ticket-reply', 'Reply from a canned response', 'crm.ticket.template_reply'],
 ];
 const R = '/crm';
 const money = (v) => showValue({ type: 'MONEY' }, v);
@@ -262,6 +308,7 @@ const extras = (doc, type) => {
   if (type.kind === 'LEAD') return <LeadExtras doc={doc} />;
   if (type.kind === 'OPPORTUNITY') return <OpportunityExtras doc={doc} />;
   if (type.kind === 'CAMPAIGN') return <CampaignExtras doc={doc} />;
+  if (type.kind === 'QUOTE') return <QuoteExtras doc={doc} />;
   return null;
 };
 
@@ -275,6 +322,31 @@ export default function CrmApp() {
           <Route path="sla" element={<SlaOverview />} />
           <Route path="channels" element={<Channels />} />
           <Route path="customer" element={<Customer360 />} />
+          <Route path="workload" element={<Workload />} />
+          <Route path="renewals" element={<Renewals />} />
+          <Route path="analytics" element={<CrmAnalytics />} />
+          <Route path="duplicates" element={<CrmDuplicates />} />
+          <Route path="tasks" element={<CrmTasks />} />
+          <Route path="winloss" element={<CrmWinLoss />} />
+          <Route path="credit" element={<CrmCredit />} />
+          <Route path="ticket-analysis" element={<CrmTicketAnalysis />} />
+          <Route path="csat-report" element={<CrmCsat />} />
+          <Route path="history" element={<CrmHistory />} />
+          <Route path="survey-pending" element={<CrmSurveyPending />} />
+          <Route path="survey-send" element={<CrmSurveySend />} />
+          <Route path="nps" element={<CrmNps />} />
+          <Route path="account-contacts" element={<CrmAccountContacts />} />
+          <Route path="contact-accounts" element={<CrmContactAccounts />} />
+          <Route path="kb-search" element={<CrmKbSearch />} />
+          <Route path="suggestions" element={<CrmSuggest />} />
+          <Route path="territories" element={<CrmTerritories />} />
+          <Route path="opt-out" element={<CrmOptOut />} />
+          <Route path="subject" element={<CrmSubject />} />
+          <Route path="erase" element={<CrmErase />} />
+          <Route path="email-lead" element={<CrmEmailLead />} />
+          <Route path="ticket-time-report" element={<CrmTicketTime />} />
+          <Route path="bill-time" element={<CrmBillTime />} />
+          <Route path="ticket-reply" element={<CrmReply />} />
           <Route path=":kind" element={<DocList module="crm" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="crm" route={R} defaults={() => ({ currency: 'INR', dueDate: today() })} />} />
           <Route path=":kind/:number" element={<DocDetail module="crm" route={R} extras={extras} hideActions={['LEAD.convert', 'OPPORTUNITY.to_quotation', 'OPPORTUNITY.to_order']} />} />

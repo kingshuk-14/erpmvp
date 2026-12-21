@@ -23,11 +23,32 @@ public class WorkflowController {
 
     private final WorkflowService workflow;
     private final ApprovalDecisionService decisions;
+    private final DelegationService delegations;
+    private final EscalationService escalation;
 
-    public WorkflowController(WorkflowService workflow, ApprovalDecisionService decisions) {
+    public WorkflowController(WorkflowService workflow, ApprovalDecisionService decisions, DelegationService delegations, EscalationService escalation) {
         this.workflow = workflow;
         this.decisions = decisions;
+        this.delegations = delegations;
+        this.escalation = escalation;
     }
+
+    @GetMapping("/delegations")
+    @RequirePermission(WorkflowPermissions.DELEGATION_UPDATE)
+    public List<Doc> delegations() { return delegations.list(CurrentUser.require()); }
+
+    @PostMapping("/delegations")
+    @RequirePermission(WorkflowPermissions.DELEGATION_UPDATE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public Doc createDelegation(@RequestBody DelegationService.In body) { return delegations.create(body, CurrentUser.require()); }
+
+    @PostMapping("/delegations/{number}/revoke")
+    @RequirePermission(WorkflowPermissions.DELEGATION_UPDATE)
+    public Doc revokeDelegation(@PathVariable("number") String number) { return delegations.revoke(number, CurrentUser.require()); }
+
+    @PostMapping("/escalation/run")
+    @RequirePermission(WorkflowPermissions.ESCALATION_RUN)
+    public EscalationService.Result runEscalation() { return escalation.sweep(CurrentUser.username()); }
 
     @GetMapping("/chains")
     @RequirePermission(WorkflowPermissions.CHAIN_READ)

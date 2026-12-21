@@ -47,6 +47,7 @@ public class QmFlows {
     public Doc ncrFromLot(String lot, Principal by) {
         Doc l = engine.get("qm", QmDocTypes.LOT, lot, by);
         if (!"REJECTED".equals(l.status()) && !"ACCEPTED_DEVIATION".equals(l.status())) throw new PlatformException.Conflict("Lot " + l.number() + " is " + l.status() + "; a non-conformance report follows a rejection or a deviation.");
+        if (Data.str(l.data(), "ncr") != null) throw new PlatformException.Conflict("Lot " + l.number() + " already has non-conformance report " + Data.str(l.data(), "ncr") + " (opened when it was rejected).");
         Map<String, Object> h = new LinkedHashMap<>();
         h.put("title", "Lot " + l.number() + " " + l.status().toLowerCase().replace('_', ' ')); h.put("material", Data.str(l.data(), "material")); h.put("lot", l.number()); h.put("severity", "REJECTED".equals(l.status()) ? "MAJOR" : "MINOR");
         h.put("quantity", l.data().get("qty")); if (Data.str(l.data(), "supplier") != null) h.put("supplier", Data.str(l.data(), "supplier")); h.put("description", "Raised from inspection lot " + l.number() + ": " + (Data.str(l.data(), "decisionComment") == null ? "" : Data.str(l.data(), "decisionComment")));

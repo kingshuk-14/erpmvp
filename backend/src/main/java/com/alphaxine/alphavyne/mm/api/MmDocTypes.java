@@ -30,9 +30,10 @@ public class MmDocTypes implements DocTypeProvider {
                 .field(Field.enumOf("priceControl", "Price control (blank = the configured default)", false, PRICE_CONTROL)).field(new Field("standardPrice", "Standard price per base unit", Type.MONEY, false))
                 .field(Field.enumOf("tracking", "Traceability (blank = none)", false, TRACKING)).field(new Field("shelfLifeDays", "Shelf life in days (batch: default expiry from the receipt date)", Type.NUMBER, false))
                 .field(new Field("reorderPoint", "Reorder point (plant quantity incl. open orders minus reservations)", Type.QTY, false)).field(new Field("reorderQty", "Reorder quantity", Type.QTY, false)).build();
+        for (Field f : MmW2.matplantFields()) mp = mp.withField(f);
         DocType pr = DocType.of(MODULE, PR, "Purchase requisition").prefix("PRQ").statuses("DRAFT", "APPROVED", "CONVERTED", "CANCELLED").editable("DRAFT").plant("plant")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("plant", "Plant", Type.PLANT, true)).field(new Field("docDate", "Date", Type.DATE, true))
-                .field(new Field("currency", "Currency", Type.CURRENCY, true)).field(new Field("requester", "Requester", Type.TEXT, false)).field(new Field("note", "Note", Type.TEXT, false))
+                .field(new Field("currency", "Currency", Type.CURRENCY, true)).field(Field.ref("purchasingGroup", "Purchasing group (wave B2)", false, MmB2Types.PURCH_GROUP)).field(new Field("requester", "Requester", Type.TEXT, false)).field(new Field("note", "Note", Type.TEXT, false))
                 .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, true))
                 .line(new Field("estimatedPrice", "Estimated unit price", Type.MONEY, false)).line(new Field("requiredDate", "Needed by", Type.DATE, false))
                 .transition(new Transition("approve", "Approve", List.of("DRAFT"), "APPROVED", P_PR_APPROVE, true))
@@ -41,18 +42,25 @@ public class MmDocTypes implements DocTypeProvider {
         DocType po = DocType.of(MODULE, PO, "Purchase order").prefix("PO").statuses("DRAFT", "RELEASED", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED", "CANCELLED").editable("DRAFT").plant("plant")
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("plant", "Plant", Type.PLANT, true)).field(new Field("vendor", "Vendor", Type.PARTNER, true))
                 .field(new Field("docDate", "Order date", Type.DATE, true)).field(new Field("currency", "Currency (the company currency)", Type.CURRENCY, true))
-                .field(new Field("paymentTerms", "Payment terms (text)", Type.TEXT, false)).field(Field.doc("requisition", "Purchase requisition", false, PR)).field(new Field("note", "Note", Type.TEXT, false))
+                .field(new Field("paymentTerms", "Payment terms (text)", Type.TEXT, false)).field(Field.ref("purchasingGroup", "Purchasing group (wave B2)", false, MmB2Types.PURCH_GROUP))
+                .field(new Field("incoterm", "Incoterm (wave B2)", Type.TEXT, false)).field(new Field("incotermPlace", "Named place of the incoterm", Type.TEXT, false)).field(new Field("shipTo", "Delivery / ordering address", Type.TEXT, false))
+                .field(Field.ref("vendorContact", "Vendor contact", false, MmB2Types.VENDOR_CONTACT)).field(new Field("headerText", "Header text", Type.TEXTAREA, false)).field(new Field("termsText", "Terms and conditions text (defaults from the vendor terms when mm.b2.po_texts is on)", Type.TEXTAREA, false))
+                .field(Field.doc("requisition", "Purchase requisition", false, PR)).field(new Field("note", "Note", Type.TEXT, false))
                 .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("qty", "Quantity", Type.QTY, true)).line(new Field("uom", "Unit", Type.UOM, true))
-                .line(new Field("unitPrice", "Unit price", Type.MONEY, true)).line(new Field("deliveryDate", "Delivery date", Type.DATE, false)).line(new Field("contract", "Contract (sourcing)", Type.TEXT, false))
+                .line(new Field("unitPrice", "Unit price", Type.MONEY, true)).line(new Field("deliveryDate", "Delivery date", Type.DATE, false)).line(new Field("contract", "Contract (sourcing)", Type.TEXT, false)).line(new Field("priceOverrideReason", "Reason for a price that differs from the purchasing price condition (needs mm.po.price_override)", Type.TEXT, false))
+                .line(new Field("hsnSac", "HSN / SAC code of the line (printed on the purchase order PDF)", Type.TEXT, false)).line(new Field("lineText", "Line text (wave B2)", Type.TEXT, false))
+                .line(new Field("grBasedIv", "Goods-receipt-based invoice verification: tick (default) = invoice only what was received; untick = 2-way match against the ordered quantity (services, licences; needs mm.iv.two_way_enabled)", Type.BOOL, false))
+                .line(new Field("taxAmount", "Tax on the line as entered (printed on the purchase order PDF; not calculated and not posted)", Type.MONEY, false))
                 .line(Field.enumOf("lineKind", "Line kind (blank = GOODS; SERVICE needs a cost object and configuration mm.service_accrual_enabled)", false, LINE_KINDS)).line(new Field("serviceType", "Service type (account determination key, SERVICE lines)", Type.TEXT, false))
                 .line(Field.enumOf("costObjectType", "Cost object type (SERVICE lines)", false, COST_OBJECTS)).line(new Field("costObject", "Cost object: cost centre, project or order (SERVICE lines)", Type.TEXT, false)).line(new Field("wbs", "WBS element (project cost object)", Type.TEXT, false))
                 .partner("vendor", "VENDOR")
                 .transition(new Transition("release", "Release", List.of("DRAFT"), "RELEASED", P_PO_RELEASE, true))
                 .transition(new Transition("cancel", "Cancel", List.of("DRAFT", "RELEASED"), "CANCELLED", P_PO_CANCEL)).build();
         DocType gr = DocType.of(MODULE, GR, "Goods receipt").prefix("GRN").statuses("DRAFT", "POSTED", "REVERSED").editable("DRAFT").plant("plant")
-                .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("plant", "Plant", Type.PLANT, true)).field(new Field("storageLocation", "Storage location", Type.TEXT, true))
+                .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(new Field("plant", "Plant", Type.PLANT, true)).field(new Field("storageLocation", "Storage location (required unless every line is a service)", Type.TEXT, false))
                 .field(Field.doc("po", "Purchase order", true, PO)).field(new Field("docDate", "Posting date", Type.DATE, true)).field(new Field("deliveryNote", "Delivery note", Type.TEXT, false))
                 .line(new Field("poLine", "PO line number", Type.NUMBER, true)).line(new Field("qty", "Quantity received", Type.QTY, true))
+                .line(new Field("deliveryCompleted", "Delivery completed: no more is expected on this order line (wave B2)", Type.BOOL, false))
                 .line(new Field("batch", "Batch (batch-managed materials)", Type.TEXT, false)).line(new Field("expiryDate", "Batch expiry (blank = receipt date plus shelf life)", Type.DATE, false))
                 .line(new Field("serials", "Serial numbers, comma separated (serial-managed materials)", Type.TEXT, false))
                 .transition(new Transition("post", "Post", List.of("DRAFT"), "POSTED", P_GR_POST))
@@ -61,7 +69,8 @@ public class MmDocTypes implements DocTypeProvider {
                 .field(new Field("companyCode", "Company code", Type.COMPANY, true)).field(Field.doc("po", "Purchase order", true, PO)).field(new Field("vendor", "Vendor", Type.PARTNER, true))
                 .field(new Field("invoiceNumber", "Vendor's invoice number", Type.TEXT, true)).field(new Field("invoiceDate", "Invoice date", Type.DATE, true)).field(new Field("docDate", "Posting date", Type.DATE, true))
                 .field(new Field("currency", "Currency", Type.CURRENCY, true)).field(new Field("grossAmount", "Invoice total as printed (gross, incl. tax)", Type.MONEY, true))
-                .line(new Field("poLine", "PO line number", Type.NUMBER, true)).line(new Field("qty", "Quantity invoiced", Type.QTY, true)).line(new Field("unitPrice", "Invoiced unit price", Type.MONEY, true))
+                .field(new Field("reverseCharge", "Tax is payable by us on reverse charge (GST determination only; the invoice total is then the net, the tax is not on the vendor's invoice)", Type.BOOL, false))
+                .line(new Field("hsn", "HSN / SAC code of the line (GST determination; blank = from the item mapping)", Type.TEXT, false)).line(new Field("poLine", "PO line number", Type.NUMBER, true)).line(new Field("qty", "Quantity invoiced", Type.QTY, true)).line(new Field("unitPrice", "Invoiced unit price", Type.MONEY, true))
                 .line(new Field("taxCode", "Tax code (only when the tax engine is switched on: the tax is then calculated from the configured rules)", Type.TEXT, false))
                 .line(new Field("taxAmount", "Tax amount on the line (as printed; replaced by the calculation when a tax code is given)", Type.MONEY, false))
                 .amount("grossAmount").partner("vendor", "VENDOR")
@@ -97,13 +106,36 @@ public class MmDocTypes implements DocTypeProvider {
                 .line(new Field("material", "Material", Type.MATERIAL, true)).line(new Field("qty", "Reserved quantity", Type.QTY, true))
                 .transition(new Transition("close", "Close (release the open quantity)", List.of("PARTIALLY_ISSUED"), "CLOSED", P_RESV_CANCEL))
                 .transition(new Transition("cancel", "Cancel", List.of("OPEN", "PARTIALLY_ISSUED"), "CANCELLED", P_RESV_CANCEL, false, List.of(new Field("reason", "Reason", Type.TEXT, false)))).build();
+        for (Field f : MmW1.prLineFields()) pr = pr.withLine(f);
+        po = po.withLine(MmW1.poLineInternalOrder());
+        for (Field f : MmW2.poLineFields()) po = po.withLine(f);
+        for (Field f : MmW1.poHeaderFields()) po = po.withField(f);
+        po = po.withField(MmW3.poOutlineField());
         List<DocType> all = new java.util.ArrayList<>(List.of(mp, pr, po, gr, iv, mv, rs, sto));
         all.addAll(MmScheduleTypes.docTypes());
+        all.addAll(MmA1Types.docTypes());
+        all.addAll(MmB2Types.docTypes());
+        all.addAll(MmW2.docTypes());
+        all.addAll(MmW3.docTypes());
+        for (int i = 0; i < all.size(); i++) {   // W4: the ERS source on vendor invoices (MM-081), the service on service entry sheet lines (MM-050)
+            if (IV.equals(all.get(i).kind())) all.set(i, all.get(i).withField(MmW4.ivErsField()));
+            else if (MmB2Types.SES.equals(all.get(i).kind())) all.set(i, all.get(i).withLine(MmW4.sesServiceField()));
+        }
         return all;
     }
 
     @Override
     public List<RefKind> refKinds() {
+        List<RefKind> all = new java.util.ArrayList<>(MmA1Types.refKinds());
+        all.addAll(MmB2Types.refKinds());
+        all.addAll(MmW1.refKinds());
+        all.addAll(MmW3.refKinds());
+        all.addAll(MmW4.refKinds());
+        all.addAll(coreRefKinds());
+        return all;
+    }
+
+    private List<RefKind> coreRefKinds() {
         return List.of(new RefKind(MODULE, VALUATION_CLASS, "Valuation classes (the material group of account determination)",
                 List.of(new Field("name", "Name", Type.TEXT, true), new Field("description", "Description", Type.TEXT, false)), "valuationclass"));
     }

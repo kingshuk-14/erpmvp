@@ -21,6 +21,10 @@ springdoc:
   swagger-ui:
     enabled: false
 
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"      # PLATFORM-066: every log line of a request carries its correlation id (X-Request-Id header, "requestId" in error bodies)
+
 server:
   port: 8080
   shutdown: graceful                  # stop accepting new requests, let in-flight ones finish (see spring.lifecycle below)
@@ -58,11 +62,14 @@ management:
       percentiles-histogram:
         http.server.requests: true
 
+portal:
+  public_exposure: ${PORTAL_PUBLIC_EXPOSURE:false}   # WP-13: true = the customer portal is reachable from the internet; the process then refuses to start outside dev unless a WAF marker is set
+  waf-marker: ${PORTAL_WAF_MARKER:}                  # WP-13: name of the WAF/CDN rule set or change ticket in front of the portal (a marker only, the process cannot see the WAF)
 alphavyne:
   nav:
-    hidden: ${NAV_HIDDEN:/hcm/careersite,/hcm/outbound}   # WP-16: launcher tiles and module routes hidden because the feature will not exist in the pilot (presentation only)
+    hidden: ${NAV_HIDDEN:/src-portal,/hcm/careersite,/hcm/outbound}   # WP-16, A-741: launcher tiles and module routes hidden because the feature will not exist in the pilot (presentation only)
   module:
-    parked: ${MODULE_PARKED:ewm,tm,pp,qm,pm,plm,wm}   # WP-16: modules outside the pilot get a banner "Not part of your pilot"; presentation only, empty = none
+    parked: ${MODULE_PARKED:ewm,tm,pm,plm,wm}   # WP-16: modules outside the pilot get a banner "Not part of your pilot"; presentation only, empty = none
   auth:
     mode: ${AUTH_MODE:local}                          # local = built-in login (dev / small installs); oidc = external IdP (Keycloak etc.)
     jwt-secret: ${JWT_SECRET:}                        # >= 32 chars, or a secret reference (env:, file:, aws-sm: ...). Mandatory outside the dev profile (WP-12); empty = random key per start in dev only

@@ -31,7 +31,12 @@ public class PlanningService {
     private final ConfigApi config;
     private final Clock clock;
 
-    public PlanningService(RecordStores stores, OrgDirectory org, ConfigApi config, Clock clock) { this.stores = stores; this.org = org; this.config = config; this.clock = clock; }
+    private final CoControlService controls;
+
+    public PlanningService(RecordStores stores, OrgDirectory org, ConfigApi config, Clock clock) { this(stores, org, config, clock, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PlanningService(RecordStores stores, OrgDirectory org, ConfigApi config, Clock clock, CoControlService controls) { this.stores = stores; this.org = org; this.config = config; this.clock = clock; this.controls = controls; }
 
     private RecordStore store() { return stores.of("co"); }
 
@@ -56,8 +61,10 @@ public class PlanningService {
             if (driver == null && (qty != 0 || rate != 0)) errors.add("Line " + row + ": a driver quantity and rate need a driver.");
             if (driver != null && qty <= 0) errors.add("Line " + row + ": the driver quantity must be greater than zero.");
             if (driver != null && rate <= 0) errors.add("Line " + row + ": the rate per driver unit must be greater than zero.");
-            if (driver == null && fixed <= 0) errors.add("Line " + row + ": give a driver with quantity and rate, or a fixed monthly amount.");
-            long monthly = (driver == null ? 0 : qty * rate) + fixed;
+            long credit = l.get("credit") == null ? 0 : Data.lng(l, "credit");   // CO-057: the credit of a planned allocation on the sender, only on a secondary ALLOCATION_ element
+            if (credit != 0 && (!String.valueOf(Data.str(l, "costElement")).startsWith("ALLOCATION_") || driver != null || fixed != 0)) errors.add("Line " + row + ": a credit belongs only on an ALLOCATION_ cost element, without driver or fixed amount.");
+            if (driver == null && fixed <= 0 && credit <= 0) errors.add("Line " + row + ": give a driver with quantity and rate, or a fixed monthly amount.");
+            long monthly = (driver == null ? 0 : qty * rate) + fixed - credit;
             List<Long> months = new ArrayList<>();
             long sum = 0;
             for (int m = 1; m <= 12; m++) { long v = m >= from && m <= to ? monthly : 0; months.add(v); sum += v; }
@@ -67,6 +74,9 @@ public class PlanningService {
             total += sum;
         }
         if (lines.isEmpty() && errors.isEmpty()) errors.add("A plan needs at least one line.");
+        if (controls != null) for (Map<String, Object> l : lines) {
+            try { controls.guardPlanCostCentre(Data.str(l, "costCentre")); } catch (PlatformException.Invalid x) { errors.add(x.getMessage()); }
+        }
         if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
         Map<String, Object> m = new LinkedHashMap<>(d.data());
         m.put("lines", lines); m.put("total", total);
@@ -75,6 +85,22 @@ public class PlanningService {
 
     public Doc planTransition(Doc d, String action) {
         if (!"approve".equals(action)) return d;
+        if (controls != null) {
+            int year = Integer.parseInt(Data.str(d.data(), "year"));
+            for (int month = 1; month <= 12; month++) {
+                final int mm = month;
+                if (Data.lines(d.data()).stream().anyMatch(l -> l.get("months") instanceof List<?> ms && Data.lng(Map.of("v", ms.get(mm - 1)), "v") != 0)) controls.guardPeriod(d.companyCode(), LocalDate.of(year, month, 1), "PLAN");
+            }
+        }
+        boolean multi = config.bool(com.alphaxine.alphavyne.co.api.CoA1.CFG_PLAN_MULTI, "*");
+        String label = Data.str(d.data(), "version");
+        if (multi) {
+            if (label == null || label.isBlank()) throw new PlatformException.Invalid("Name the version label of the plan (co.plan.multi_version is on).");
+            for (Doc o : store().list(RecordStore.Query.of(CoDocTypes.PLAN).company(d.companyCode()).status("APPROVED").limit(1000)))
+                if (!o.number().equals(d.number()) && Data.str(o.data(), "year").equals(Data.str(d.data(), "year")) && Data.str(o.data(), "planKind").equals(Data.str(d.data(), "planKind")) && label.equalsIgnoreCase(Data.str(o.data(), "version")))
+                    throw new PlatformException.Conflict("Version " + label + " of this year and kind is already approved (" + o.number() + ").");
+            return d;
+        }
         for (Doc o : store().list(RecordStore.Query.of(CoDocTypes.PLAN).company(d.companyCode()).status("APPROVED").limit(1000)))
             if (!o.number().equals(d.number()) && Data.str(o.data(), "year").equals(Data.str(d.data(), "year")) && Data.str(o.data(), "planKind").equals(Data.str(d.data(), "planKind"))) store().update(o.withStatus("SUPERSEDED"));
         return d;
@@ -89,7 +115,7 @@ public class PlanningService {
     // ---- actuals by month ---------------------------------------------------------------------------------------------------------------
 
     /** cost centre | element | month(1-12) -> amount, for postings of the year (settlements and allocations included: they are part of what the cost centre bears). */
-    private Map<String, long[]> actualsOfYear(String company, int year) {
+    public Map<String, long[]> actualsOfYear(String company, int year) {
         Map<String, long[]> out = new TreeMap<>();
         for (Doc a : store().list(RecordStore.Query.of(CoDocTypes.ACTUAL).company(company).status("POSTED").limit(200_000))) {
             LocalDate d = a.docDate();

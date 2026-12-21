@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { invalidate, useQuery } from '../api.js';
+import { http, invalidate, qs, useQuery } from '../api.js';
+import { downloadCsv, downloadXlsx } from './csvDownload.js';
+import { settings } from './docApi.js';
 import { Async, Badge, Card, Empty, Errors, PageHeader } from '../components/ui.jsx';
 import DocumentFlow from '../components/DocumentFlow.jsx';
 import { useAuth } from '../platform/Auth.jsx';
@@ -24,6 +26,29 @@ export function DocList({ module, route, actions }) {
   const type = findType(meta.data, seg);
   const api = docs(BASES[module]);
   const list = useQuery(() => (type ? api.list(type.kind, { status, q }) : Promise.resolve(null)), [module, type?.kind, status, q]);
+  const views = useQuery(() => settings.list('VIEW'), [module, seg]);
+  const myViews = (views.data ?? []).filter((v) => v.data?.screen === `${module}/${seg}`);
+  const [viewErr, setViewErr] = useState('');
+  const saveView = async () => {
+    const name = window.prompt('Name of this view (status and search as they are now):');
+    if (!name) return;
+    setViewErr('');
+    try { await settings.save('VIEW', name.trim(), { screen: `${module}/${seg}`, status, q }, false); } catch (e) { setViewErr(e.errors?.[0] ?? String(e)); }
+  };
+  const applyView = (id) => { const v = myViews.find((x) => String(x.id) === id); if (v) { setStatus(v.data.status ?? ''); setQ(v.data.q ?? ''); } };
+  const removeView = async (id) => { try { await settings.remove(Number(id)); } catch (e) { setViewErr(e.errors?.[0] ?? String(e)); } };
+  const exportOn = useQuery(() => http('GET', '/api/records/export-status'), []);
+  const [exportErr, setExportErr] = useState('');
+  const exportCsv = async () => {
+    setExportErr('');
+    try { const r = await http('GET', `/api/records/export/${module}/${type.kind}${qs({ status, q })}`); downloadCsv(r.filename, r.csv); }
+    catch (e) { setExportErr(e.errors?.[0] ?? String(e)); }
+  };
+  const exportXlsx = async () => {
+    setExportErr('');
+    try { const r = await http('GET', `/api/records/export/${module}/${type.kind}${qs({ status, q, format: 'xlsx' })}`); downloadXlsx(r.filename, r.xlsxBase64); }
+    catch (e) { setExportErr(e.errors?.[0] ?? String(e)); }
+  };
   if (!meta.data) return <Async q={meta}>{() => null}</Async>;
   if (!type) return <Errors title="Unknown document type" errors={[`There is no document type '${seg}' in this module.`]} />;
   const cols = type.fields.filter((f) => !COMMON.has(f.name) && ['PARTNER', 'MATERIAL', 'PLANT', 'ENUM', 'TEXT', 'DOC'].includes(f.type)).slice(0, 3);
@@ -36,7 +61,14 @@ export function DocList({ module, route, actions }) {
           <label className="inline"><span className="muted">Status</span>
             <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status filter"><option value="">All</option>{type.statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
           <label className="inline"><span className="muted">Search</span><input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" /></label>
+          <label className="inline"><span className="muted">View</span>
+            <select value="" onChange={(e) => applyView(e.target.value)} aria-label="Saved views"><option value="">{myViews.length ? 'Choose a saved view' : 'No saved views'}</option>{myViews.map((v) => <option key={v.id} value={v.id}>{v.name}{v.mine ? '' : ' (shared)'}</option>)}</select></label>
+          <button className="btn" onClick={saveView}>Save view</button>
+          {myViews.some((v) => v.mine) && <button className="btn ghost" onClick={() => { const mine = myViews.filter((v) => v.mine); const id = window.prompt(`Remove which view? ${mine.map((v) => `${v.id}=${v.name}`).join(', ')}`); if (id) removeView(id); }}>Remove view</button>}
+          {exportOn.data?.enabled && module !== 'hcm' && <button className="btn" onClick={exportCsv}>Export CSV</button>}
+          {exportOn.data?.enabled && module !== 'hcm' && <button className="btn" onClick={exportXlsx}>Export Excel</button>}
         </div>
+        {(exportErr || viewErr) && <div className="alert err" role="alert">{exportErr || viewErr}</div>}
         <Async q={list}>{(rows) => rows.length === 0 ? <Empty>No {type.label.toLowerCase()} yet.</Empty> : (
           <table className="tbl compact" aria-label={`${type.label} list`}>
             <thead><tr><th>Number</th><th>Status</th><th>Company</th>{cols.map((c) => <th key={c.name}>{c.label.replace(/\s*\(.*\)/, '')}</th>)}<th>Date</th><th className="r">Amount</th></tr></thead>

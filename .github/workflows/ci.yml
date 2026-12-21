@@ -1,5 +1,5 @@
 # CI for AlphaVyne. AUTHORED, NEVER RUN (no GitHub runner was available): treat the first run as the test of this file.
-# Jobs: back end with Maven (real Spring, Testcontainers), the offline harness + PostgreSQL scripts, front end (vitest, build), Playwright, image build.
+# Jobs: back end with Maven (real Spring, Testcontainers), the stand-in harness + PostgreSQL scripts, front end (vitest, build), Playwright, image build.
 name: ci
 on:
   push: { branches: [main] }
@@ -19,7 +19,7 @@ jobs:
         working-directory: backend
 
   harness:
-    name: offline harness + PostgreSQL scripts
+    name: stand-in harness + PostgreSQL scripts
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -34,20 +34,28 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Unit, architecture, wiring and HTTP scenario tests (stub harness)
-        run: bash backend/dev-harness/build.sh
+      - name: Unit, architecture, wiring and HTTP scenario tests (stand-in harness)
+        run: bash backend/standin/build.sh
       - name: PostgreSQL schema and store tests
         run: |
           cd backend/db-tests
           rm -f "$OUT/argtypes.tsv"
           ./capture-sql.sh && ./run.sh && ./platform.sh "$OUT" && ./fi-v2.sh && AV_ARGTYPES="$OUT/argtypes.tsv" ./pg-stores.sh && ./cluster-lock.sh
           ./flyway-all.sh && ./jdbc-typed.sh "$OUT/argtypes.tsv"
+      - name: Pilot scenarios (regression command; stand-in evidence, not Maven)
+        run: SKIP_BUILD=1 REGRESSION_OUT="$OUT/regression" bash backend/db-tests/pilot-scenarios.sh
+      - name: Keep the pilot scenario evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pilot-scenarios, path: "/tmp/avb/regression" }
       - name: Transaction call-graph check (informational, lists only)
-        run: bash backend/dev-harness/tx-mandatory-check.sh
+        run: bash backend/standin/tx-mandatory-check.sh
       - uses: actions/setup-go@v5
         with: { go-version: "1.22" }
       - name: Helm chart render and consistency check
         run: pip install pyyaml && python3 -I deploy/lint/helm-render-check.py
+      - name: Evidence wording lint (stand-in is never called verification)
+        run: bash deploy/lint/wording-lint.sh
       - name: Secrets lint (no hard-coded secret defaults)
         run: bash deploy/lint/secrets-lint.sh
       - name: nginx edge check (real nginx against a stub back end)
@@ -83,10 +91,10 @@ jobs:
         with: { node-version: "20" }
       - uses: actions/download-artifact@v4
         with: { name: frontend-dist, path: frontend/dist }
-      - run: bash backend/dev-harness/build.sh
+      - run: bash backend/standin/build.sh
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
         working-directory: frontend
-      - run: bash backend/dev-harness/run-e2e.sh
+      - run: bash backend/standin/run-e2e.sh
 
   images:
     name: build images (no push)

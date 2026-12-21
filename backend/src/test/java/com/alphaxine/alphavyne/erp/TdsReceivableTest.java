@@ -273,8 +273,21 @@ class TdsReceivableTest {
                 "never more than is still open on the entry");
         Doc w3 = t.e.create("fi", FiTds.TDSWRITEOFF, ErpEnv.m("companyCode", "1000", "docDate", "2026-12-01", "currency", "INR", "tdsEntry", entry.number(), "amountMinor", 10L, "reason", "certificate will not arrive", "approvedBy", "second.person"), null);
         long before = t.tdsReceivableAccount();
-        try { t.e.act("fi", FiTds.TDSWRITEOFF, w3.number(), "post", t.e.user); assertEquals(before - 10L, t.tdsReceivableAccount()); }
-        catch (PlatformException ex) { assertTrue(ex.getMessage().toLowerCase().contains("determination") || ex.getMessage().toLowerCase().contains("account"), ex.getMessage()); assertEquals(before, t.tdsReceivableAccount()); }
+        long revenueBefore = t.f.balanceViaLedger("410100");
+        // fi.tds.writeoff is a permission of its own: fi.tds.manage alone cannot post it
+        com.alphaxine.alphavyne.platform.security.Principal manageOnly = new com.alphaxine.alphavyne.platform.security.Principal("u-m", "manage.only", "Manage Only", java.util.Set.of("fi.tds.manage", "fi.tds.read"), Map.of("COMPANY_CODE", java.util.Set.of("*")));
+        assertThrows(PlatformException.class, () -> t.e.engine.transition("fi", FiTds.TDSWRITEOFF, w3.number(), "post", Map.of(), manageOnly), "fi.tds.manage does not imply fi.tds.writeoff");
+        t.e.act("fi", FiTds.TDSWRITEOFF, w3.number(), "post", t.e.user);
+        assertEquals(before - 10L, t.tdsReceivableAccount(), "Cr TDS receivable");
+        assertEquals(10L, t.f.balanceViaLedger("550800"), "A-724: Dr 550800 'TDS written off' by the starter determination rule");
+        assertEquals(revenueBefore, t.f.balanceViaLedger("410100"), "never netted against revenue");
+        assertEquals(10L, Data.lng(t.e.p.records().of("fi").find(FiTds.TDSENTRY, entry.number()).orElseThrow().data(), "writtenOffMinor"));
+    }
+
+    @Test
+    void theStarterDeterminationRuleForTheWriteOffExpenseIsAnExpenseAccountNeverAReceivableOrRevenue() {
+        assertTrue(com.alphaxine.alphavyne.fi.internal.domain.ChartOfAccounts.defaults().stream().anyMatch(a -> a.code().equals("550800") && a.name().contains("TDS written off") && a.name().toLowerCase().contains("miscellaneous expenses written off")));
+        assertEquals("EXPENSE", com.alphaxine.alphavyne.fi.internal.domain.ChartOfAccounts.defaults().stream().filter(a -> a.code().equals("550800")).findFirst().orElseThrow().type().name());
     }
 
     @Test

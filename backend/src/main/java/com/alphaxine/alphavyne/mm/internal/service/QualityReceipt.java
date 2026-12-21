@@ -44,7 +44,7 @@ public class QualityReceipt implements QualityStockLink {
     boolean enabled() { return config.bool(MmConfigKeys.INSPECT_AT_GR, null); }
 
     /** True when this line must go to quality stock: the switch is on and the material has an active goods-receipt plan. */
-    boolean inspect(InspectionApi inspection, String material, String plant) { return inspection != null && enabled() && inspection.hasPlan(material, plant, "GOODS_RECEIPT"); }
+    boolean inspect(InspectionApi inspection, String material, String plant, String supplier, String receipt) { return inspection != null && enabled() && inspection.inspectionRequired(material, plant, "GOODS_RECEIPT", supplier, receipt); }
 
     String qualitySloc() { return stock.qualitySloc(); }
 

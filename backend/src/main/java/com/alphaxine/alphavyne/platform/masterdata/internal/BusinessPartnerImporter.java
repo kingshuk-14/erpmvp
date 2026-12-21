@@ -6,6 +6,7 @@ import com.alphaxine.alphavyne.platform.masterdata.internal.MasterDataModel.Busi
 import com.alphaxine.alphavyne.platform.migration.api.CommittedRow;
 import com.alphaxine.alphavyne.platform.migration.api.ImportColumn;
 import com.alphaxine.alphavyne.platform.migration.api.ImportContext;
+import com.alphaxine.alphavyne.platform.migration.api.IdentifierChecks;
 import com.alphaxine.alphavyne.platform.migration.api.ImportHandler;
 import com.alphaxine.alphavyne.platform.migration.api.ImportRow;
 import com.alphaxine.alphavyne.platform.migration.api.RollbackSupport;
@@ -39,6 +40,8 @@ public class BusinessPartnerImporter implements ImportHandler {
                 ImportColumn.req("name", "Name", "Legal or display name (fictional in demo data)", "Acme Traders (demo)"),
                 ImportColumn.req("roles", "Roles", "CUSTOMER, VENDOR, EMPLOYEE, BANK separated by |", "CUSTOMER|VENDOR"),
                 ImportColumn.opt("taxId", "Tax id", "Tax registration number as it appears on documents (up to 30 characters)", ""),
+                ImportColumn.opt("gstin", "GSTIN", "Optional. 15 characters, checked for shape and check character; stored as the tax id when the tax id column is empty (no state or entity list is applied)", ""),
+                ImportColumn.opt("pan", "PAN", "Optional. Checked for shape, and against the PAN inside the GSTIN if both are given. Not stored on the partner: the TDS_PARTY importer takes the PAN and TAN of a vendor or customer", ""),
                 ImportColumn.opt("country", "Country", "Two-letter ISO code", "IN"),
                 ImportColumn.opt("email", "Email", "Business email", "accounts@acme.example"),
                 ImportColumn.opt("phone", "Phone", "Business phone", ""),
@@ -54,12 +57,24 @@ public class BusinessPartnerImporter implements ImportHandler {
 
     private static MasterDataService.PartnerRequest request(ImportRow r) {
         List<String> roles = r.get("roles").isEmpty() ? List.of() : Arrays.stream(r.get("roles").split("\\|")).map(String::trim).filter(x -> !x.isEmpty()).toList();
-        return new MasterDataService.PartnerRequest(r.get("kind").toUpperCase(java.util.Locale.ROOT), r.get("name"), r.opt("taxId"), r.opt("country"), r.opt("email"), r.opt("phone"), r.opt("city"), r.opt("address"), roles, null, null);
+        return new MasterDataService.PartnerRequest(r.get("kind").toUpperCase(java.util.Locale.ROOT), r.get("name"), r.opt("taxId") != null ? r.opt("taxId") : r.opt("gstin"), r.opt("country"), r.opt("email"), r.opt("phone"), r.opt("city"), r.opt("address"), roles, null, null);
+    }
+
+    private static void identifiers(ImportRow r) {
+        String g = r.opt("gstin"), pan = r.opt("pan"), tax = r.opt("taxId");
+        if (g != null) {
+            String p = IdentifierChecks.gstinProblem(g);
+            if (p != null) r.error("GSTIN: " + p);
+            else if (tax != null && !tax.equals(g)) r.error("Tax id and GSTIN are both given and differ; give one.");
+            else if (pan != null && IdentifierChecks.panProblem(pan) == null && !IdentifierChecks.panOfGstin(g).equals(pan)) r.error("PAN " + pan + " is not the PAN inside the GSTIN (" + IdentifierChecks.panOfGstin(g) + ").");
+        }
+        if (pan != null) { String p = IdentifierChecks.panProblem(pan); if (p != null) r.error("PAN: " + p); }
     }
 
     @Override
     public void validate(ImportContext cx, List<ImportRow> rows) {
         for (ImportRow r : rows) {
+            identifiers(r);
             try { service.checkPartner(request(r), null); }
             catch (PlatformException e) { e.errors().forEach(r::error); continue; }
             for (BusinessPartner p : service.partners(r.get("name"), null, 5)) {

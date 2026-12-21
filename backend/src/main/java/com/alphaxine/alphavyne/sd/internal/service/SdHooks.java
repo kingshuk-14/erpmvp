@@ -29,20 +29,33 @@ public final class SdHooks {
     @Component
     public static class QuotationHook implements DocHook {
         private final SalesOrderService s;
-        public QuotationHook(SalesOrderService s) { this.s = s; }
+        private final SdA1Service a1;
+        private final SdW1Service w1;
+        public QuotationHook(SalesOrderService s) { this(s, null, null); }
+        public QuotationHook(SalesOrderService s, SdA1Service a1) { this(s, a1, null); }
+        @org.springframework.beans.factory.annotation.Autowired
+        public QuotationHook(SalesOrderService s, SdA1Service a1, SdW1Service w1) { this.s = s; this.a1 = a1; this.w1 = w1; }
         @Override public String module() { return "sd"; }
         @Override public String kind() { return SdDocTypes.QUOTATION; }
-        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d, true); }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { SdB2Pricing.requireManualPermission(d, by); Doc x = a1 == null ? d : a1.partners(d, by, creating); if (w1 != null) x = w1.beforeSave(x, by, creating, true); return s.beforeSave(x, true); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { if (w1 != null) w1.beforeTransition(d, a, by, true); return d; }
+        @Override public boolean routeThroughApproval(Doc d, String action, Principal by) { return a1 != null && a1.needsApproval("QUOTATION", action, d); }
     }
 
     @Component
     public static class OrderHook implements DocHook {
         private final SalesOrderService s;
-        public OrderHook(SalesOrderService s) { this.s = s; }
+        private final SdA1Service a1;
+        private final SdW1Service w1;
+        public OrderHook(SalesOrderService s) { this(s, null, null); }
+        public OrderHook(SalesOrderService s, SdA1Service a1) { this(s, a1, null); }
+        @org.springframework.beans.factory.annotation.Autowired
+        public OrderHook(SalesOrderService s, SdA1Service a1, SdW1Service w1) { this.s = s; this.a1 = a1; this.w1 = w1; }
         @Override public String module() { return "sd"; }
         @Override public String kind() { return SdDocTypes.ORDER; }
-        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d, false); }
-        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.onOrderTransition(d, a, p, by); }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { SdB2Pricing.requireManualPermission(d, by); Doc x = a1 == null ? d : a1.partners(d, by, creating); if (w1 != null) x = w1.beforeSave(x, by, creating, false); return s.beforeSave(x, false); }
+        @Override public boolean routeThroughApproval(Doc d, String action, Principal by) { return a1 != null && a1.needsApproval("ORDER", action, d); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { if (w1 != null) w1.beforeTransition(d, a, by, false); return s.onOrderTransition(d, a, p, by); }
     }
 
     @Component
@@ -52,7 +65,7 @@ public final class SdHooks {
         @Override public String module() { return "sd"; }
         @Override public String kind() { return SdDocTypes.DELIVERY; }
         @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.beforeSave(d); }
-        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return "ship_info".equals(a) ? SdExtHooks.shipInfo(d, p) : s.onTransition(d, a, by); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return "ship_info".equals(a) ? SdExtHooks.shipInfo(d, p) : s.onTransition(d, a, p, by); }
     }
 
     @Component
@@ -91,5 +104,16 @@ public final class SdHooks {
         @Override public String module() { return "sd"; }
         @Override public String kind() { return SdDocTypes.PROJBILL; }
         @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { throw new com.alphaxine.alphavyne.platform.common.PlatformException.Invalid("Project invoices are issued from the project billing plan, not entered here."); }
+    }
+
+    @Component
+    public static class OrderChangeHook implements DocHook {
+        private final SdA1Service s;
+        public OrderChangeHook(SdA1Service s) { this.s = s; }
+        @Override public String module() { return "sd"; }
+        @Override public String kind() { return com.alphaxine.alphavyne.sd.api.SdA1Types.SOCHANGE; }
+        @Override public Doc beforeSave(Doc d, Principal by, boolean creating) { return s.changeBeforeSave(d); }
+        @Override public Doc onTransition(Doc d, String a, Map<String, Object> p, Principal by) { return s.changeTransition(d, a, p, by); }
+        @Override public boolean routeThroughApproval(Doc d, String action, Principal by) { return s.changeNeedsApproval(d, action); }
     }
 }

@@ -7,6 +7,7 @@ import { Feedback, useAction } from '../../admin/common.jsx';
 import ModuleShell from '../../docs/ModuleShell.jsx';
 import { showValue } from '../../docs/fields.js';
 import { custPortal } from './sdExt.js';
+import { auth } from '../../platform/platformApi.js';
 
 const NAV = [
   ['/customer-portal/orders', 'My orders', 'sd.portal.orders'],
@@ -18,12 +19,40 @@ const money = (v) => showValue({ type: 'MONEY' }, v);
 const qty = (m) => (m == null ? '' : m / 1000);
 const tone = (s) => (['SHIPPED', 'DELIVERED', 'CLOSED', 'PAID', 'RESOLVED'].includes(s) ? 'green' : ['CANCELLED'].includes(s) ? 'red' : ['OPEN', 'PARTIALLY_PAID', 'BEING_PICKED', 'PARTIALLY_DELIVERED', 'IN_PROGRESS'].includes(s) ? 'brown' : 'gray');
 
+function ChangePassword({ required, onDone }) {
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [msg, setMsg] = useState(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    try { await auth.changePassword(cur, next); setCur(''); setNext(''); setMsg({ ok: true, text: 'Password changed.' }); onDone?.(); }
+    catch (err) { setMsg({ ok: false, text: err?.message ?? 'The password was not changed.' }); }
+  };
+  return (
+    <Card title={required ? 'Choose your own password' : 'Change password'}>
+      {required && <p role="alert">The password you were given is for the first sign-in only. Choose your own password before you use the portal; until then no orders, invoices or tickets are shown.</p>}
+      <form onSubmit={submit} aria-label="Change password">
+        <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></label>
+        <label>New password<input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
+        <button type="submit" className="btn primary">Change password</button>
+      </form>
+      {msg && <p role="status" className={msg.ok ? '' : 'err'}>{msg.text}</p>}
+    </Card>
+  );
+}
+
 function Home() {
   const q = useQuery(() => custPortal.me(), []);
+  const [changed, setChanged] = useState(false);
   return (
     <>
       <PageHeader title="Customer portal" subtitle="Your orders and delivery tracking, invoices and account status, and service tickets. You see only your own company's documents." />
-      <Async q={q}>{(me) => <Card><p role="status">Signed in as <strong>{me.displayName}</strong> for customer <span className="mono">{me.customer}</span>.</p></Card>}</Async>
+      <Async q={q}>{(me) => (
+        <>
+          <Card><p role="status">Signed in as <strong>{me.displayName}</strong> for customer <span className="mono">{me.customer}</span>.</p></Card>
+          <ChangePassword required={me.passwordChangeRequired && !changed} onDone={() => setChanged(true)} />
+        </>
+      )}</Async>
     </>
   );
 }

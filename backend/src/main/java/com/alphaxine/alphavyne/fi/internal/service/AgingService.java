@@ -21,7 +21,12 @@ public class AgingService {
     private final SubledgerService subledger;
     private final ConfigApi config;
 
-    public AgingService(SubledgerService subledger, ConfigApi config) { this.subledger = subledger; this.config = config; }
+    private final PaymentTermsService termsService;
+
+    public AgingService(SubledgerService subledger, ConfigApi config) { this(subledger, config, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AgingService(SubledgerService subledger, ConfigApi config, PaymentTermsService termsService) { this.subledger = subledger; this.config = config; this.termsService = termsService; }
 
     public Map<String, Object> aging(String company, String type, LocalDate asOf, List<Integer> bounds) {
         if (!"AR".equals(type) && !"AP".equals(type)) throw new PlatformException.Invalid("Ageing is available for AR and AP.");
@@ -39,7 +44,7 @@ public class AgingService {
             long amount = i.residualLocal();
             r[labels.size() + 1] += amount;
             if (amount <= 0) { r[labels.size()] += amount; continue; }
-            long over = ChronoUnit.DAYS.between(i.itemDate().plusDays(terms), asOf);
+            long over = ChronoUnit.DAYS.between(termsService == null ? i.itemDate().plusDays(terms) : termsService.due(company, "AR".equals(type) ? "CUSTOMER" : "VENDOR", i, terms), asOf);
             int bucket = over <= 0 ? 0 : b.size() + 1;
             if (over > 0) for (int k = 0; k < b.size(); k++) if (over <= b.get(k)) { bucket = k + 1; break; }
             r[bucket] += amount;

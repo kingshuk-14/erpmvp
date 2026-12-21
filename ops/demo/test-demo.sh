@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Loads the DEMO data set into a fresh in-memory dev harness (real controllers and services), twice, and checks the result.
-#   OUT=/tmp/avb PORT=18080 ops/demo/test-demo.sh      (needs backend/dev-harness/build.sh already run; no Postgres involved)
+# Loads the DEMO data set into a fresh in-memory stand-in harness (real controllers and services), twice, and checks the result.
+#   OUT=/tmp/avb PORT=18080 ops/demo/test-demo.sh      (needs backend/standin/build.sh already run; no Postgres involved)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."; OUT="${OUT:-/tmp/avb}"; PORT="${PORT:-18080}"
 LOG="$OUT/harness-demo.log"; mkdir -p "$OUT"

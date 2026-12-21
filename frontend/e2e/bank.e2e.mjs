@@ -1,4 +1,4 @@
-// Browser end-to-end of bank statement import and reconciliation (FI-005). Restart the dev harness first:
+// Browser end-to-end of bank statement import and reconciliation (FI-005). Restart the stand-in harness first:
 //   BASE=http://127.0.0.1:18080 node bank.e2e.mjs      (needs PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -80,7 +80,7 @@ await step('finance: a statement that does not add up is refused at import', asy
 });
 
 await step('finance: correct the closing balance, import, match automatically, park the bank charge, reconcile', async () => {
-  await page.getByRole('link', { name: 'Edit' }).first().click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
   await field('Closing balance (minor units, signed)').fill('174500');
   await page.locator('.content textarea').first().fill('date,reference,description,amount\n2026-11-25,NEFT-77,Remittance ' + CR + ',750.00\n2026-11-26,CHG,Bank charge,-5.00');
   await page.getByRole('button', { name: 'Save' }).click();

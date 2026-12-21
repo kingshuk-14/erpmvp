@@ -23,7 +23,7 @@ public final class CrmExtHooks {
         @Override public Doc beforeSave(Doc d, Principal by, boolean creating) {
             Doc t = stores.of("crm").find(CrmDocTypes.TICKET, Data.str(d.data(), "ticket")).orElseThrow(() -> new PlatformException.Invalid("Ticket " + Data.str(d.data(), "ticket") + " does not exist."));
             if ("CLOSED".equals(t.status())) throw new PlatformException.Invalid("Ticket " + t.number() + " is closed.");
-            return d.put("from", "AGENT").put("author", by.username()).withPartner(t.partnerId());
+            return d.put("from", Data.bool(d.data(), "internal") ? "INTERNAL" : "AGENT").put("author", by.username()).withPartner(t.partnerId());
         }
     }
 

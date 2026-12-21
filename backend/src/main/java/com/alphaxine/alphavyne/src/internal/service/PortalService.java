@@ -55,7 +55,16 @@ public class PortalService {
         throw new PlatformException.Forbidden("This login is not linked to an active supplier portal account.");
     }
 
+    /** The vendor number of a portal login (W2: payment status); refuses anyone who is not a portal supplier. */
+    public String vendorOfLogin(Principal p) { return vendorOnly(p).vendor(); }
+
+    private PortalRateLimit limiter;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLimiter(PortalRateLimit limiter) { this.limiter = limiter; }
+
     private Who vendorOnly(Principal p) {
+        if (limiter != null) limiter.check(p);
         Who w = who(p);
         if (w.vendor() == null) throw new PlatformException.Forbidden("This function opens when your registration has been approved.");
         return w;
@@ -75,9 +84,14 @@ public class PortalService {
 
     private static List<String> invitees(Doc rfq) { return rfq.data().get("invitees") instanceof List<?> l ? l.stream().map(String::valueOf).toList() : List.of(); }
 
+    /** An invited supplier may see an event; so may every portal supplier when the event is open and src.events.public_enabled is on (SRC-005). */
+    private boolean reaches(Doc rfq, String vendor) {
+        return invitees(rfq).contains(vendor) || (Data.bool(rfq.data(), "publicEvent") && core().config().bool(com.alphaxine.alphavyne.src.api.SrcW2.CFG_PUBLIC_EVENTS, "*"));
+    }
+
     private Doc event(String number, String vendor) {
         Doc rfq = core().store().find(SrcDocTypes.RFQ, number).orElseThrow(() -> new PlatformException.NotFound("Event " + number + " not found."));
-        if (!invitees(rfq).contains(vendor) || "DRAFT".equals(rfq.status()) || "CANCELLED".equals(rfq.status())) throw new PlatformException.NotFound("Event " + number + " not found.");
+        if (!reaches(rfq, vendor) || "DRAFT".equals(rfq.status()) || "CANCELLED".equals(rfq.status())) throw new PlatformException.NotFound("Event " + number + " not found.");
         return rfq;
     }
 
@@ -101,7 +115,7 @@ public class PortalService {
     public List<Map<String, Object>> events(Principal p) {
         Who w = vendorOnly(p);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Doc r : core().all(SrcDocTypes.RFQ)) if (invitees(r).contains(w.vendor()) && !"DRAFT".equals(r.status()) && !"CANCELLED".equals(r.status())) out.add(eventSummary(r, w.vendor()));
+        for (Doc r : core().all(SrcDocTypes.RFQ)) if (reaches(r, w.vendor()) && !"DRAFT".equals(r.status()) && !"CANCELLED".equals(r.status())) out.add(eventSummary(r, w.vendor()));
         return out;
     }
 
@@ -135,7 +149,8 @@ public class PortalService {
         Who w = vendorOnly(p);
         Doc rfq = event(number, w.vendor());
         Principal ep = derived(p);
-        Doc existing = myBid(number, w.vendor());
+        boolean parallel = header.get("revisionOf") != null || header.get("alternativeOf") != null;   // SRC-006: a revision or an alternative is a bid of its own
+        Doc existing = parallel ? null : myBid(number, w.vendor());
         if (existing != null && !"DRAFT".equals(existing.status())) throw new PlatformException.Conflict("Your bid " + existing.number() + " is " + existing.status() + " and can no longer be changed; withdraw it first.");
         Map<String, Object> h = new LinkedHashMap<>();
         h.put("rfq", number);
@@ -143,7 +158,8 @@ public class PortalService {
         h.put("vendor", w.vendor());
         h.put("currency", Data.str(rfq.data(), "currency"));
         h.put("docDate", core().today().toString());
-        for (String k : List.of("validUntil", "leadTimeDays", "paymentTerms")) if (header.get(k) != null) h.put(k, header.get(k));   // technicalScore is the buyer's, never the supplier's
+        for (String k : List.of("validUntil", "leadTimeDays", "paymentTerms")) if (header.get(k) != null) h.put(k, header.get(k));
+        if (parallel) for (String k : List.of("revisionOf", "alternativeOf", "alternativeLabel")) if (header.get(k) != null) h.put(k, header.get(k));   // technicalScore is the buyer's, never the supplier's
         Doc bid = existing == null ? engine.create("src", SrcDocTypes.BID, h, lines, ep) : engine.update("src", SrcDocTypes.BID, existing.number(), h, lines, existing.version(), ep);
         return submit ? engine.transition("src", SrcDocTypes.BID, bid.number(), "submit", Map.of(), ep) : bid;
     }
@@ -286,6 +302,49 @@ public class PortalService {
         return core().insert(SrcDocTypes.PORTALINV, "SUBMITTED", f.company(), vendor, f.currency(), amount, d, p.username());
     }
 
+    /** SRC-046: an invoice or credit memo with lines. Every line must name an order line and stay within it; the total is computed from the lines and the tax typed on them. */
+    @Transactional
+    public Doc invoiceWithLines(Principal p, String po, String invoiceNumber, String invoiceDate, String docKind, String creditFor, String note, List<Map<String, Object>> lines, boolean enabled, long priceToleranceBp) {
+        if (!enabled) throw new PlatformException.Conflict("Invoices with lines are not switched on (configuration src.portalinv.lines_enabled).");
+        String vendor = vendorOnly(p).vendor();
+        List<ProcurementFacts.OrderLine> order = order(po, vendor);
+        boolean credit = "CREDIT_MEMO".equals(docKind);
+        List<String> errors = new ArrayList<>();
+        if (invoiceNumber == null || invoiceNumber.isBlank()) errors.add("Enter your document number.");
+        if (invoiceDate == null) errors.add("Enter the document date."); else SrcCore.date(invoiceDate);
+        if (lines == null || lines.isEmpty()) errors.add("List the order lines you are invoicing.");
+        for (Doc o : core().byField(SrcDocTypes.PORTALINV, "invoiceNumber", invoiceNumber)) if (vendor.equals(Data.str(o.data(), "vendor")) && !"REJECTED".equals(o.status())) errors.add("Document " + invoiceNumber + " was already submitted (" + o.number() + ").");
+        if (credit) {
+            boolean found = false;
+            for (Doc o : core().byField(SrcDocTypes.PORTALINV, "invoiceNumber", creditFor)) if (vendor.equals(Data.str(o.data(), "vendor")) && !"CREDIT_MEMO".equals(Data.str(o.data(), "docKind")) && !"REJECTED".equals(o.status())) found = true;
+            if (!found) errors.add("A credit memo must name an invoice you submitted (creditFor).");
+        }
+        Map<Long, ProcurementFacts.OrderLine> byLine = new LinkedHashMap<>();
+        order.forEach(l -> byLine.put(l.line(), l));
+        Map<Long, Long> sum = new LinkedHashMap<>();
+        List<Map<String, Object>> clean = new ArrayList<>();
+        long net = 0, tax = 0;
+        if (lines != null) for (Map<String, Object> l : lines) {
+            ProcurementFacts.OrderLine ol = byLine.get(Data.lng(l, "poLine"));
+            if (ol == null) { errors.add("Order line " + l.get("poLine") + " is not on order " + po + "."); continue; }
+            long q = com.alphaxine.alphavyne.platform.common.records.Qty.milli(l, "qty"), price = Data.lng(l, "unitPrice"), t = l.get("taxAmount") == null ? 0 : Data.lng(l, "taxAmount");
+            if (q <= 0) errors.add("Line " + ol.line() + ": the quantity must be above zero.");
+            if (price < 0 || t < 0) errors.add("Line " + ol.line() + ": amounts cannot be negative; use a credit memo to reverse.");
+            long diff = Math.abs(price - ol.unitPrice()) * 10_000;
+            if (ol.unitPrice() > 0 && diff > ol.unitPrice() * priceToleranceBp && !credit) errors.add("Line " + ol.line() + ": the unit price differs from the order price (" + ol.unitPrice() + ").");
+            sum.merge(ol.line(), q, Long::sum);
+            net += com.alphaxine.alphavyne.platform.common.records.Qty.value(q, price); tax += t;
+            clean.add(Data.mapOf("poLine", ol.line(), "qty", com.alphaxine.alphavyne.platform.common.records.Qty.of(q), "unitPrice", price, "taxAmount", t));
+        }
+        if (!credit) sum.forEach((no, q) -> { ProcurementFacts.OrderLine ol = byLine.get(no); if (ol.invoicedMilli() + q > ol.receivedMilli() && ol.invoicedMilli() + q > ol.qtyMilli()) errors.add("Line " + no + ": more is invoiced than was ordered."); });
+        if (!errors.isEmpty()) throw new PlatformException.Invalid(errors);
+        ProcurementFacts.OrderLine f = order.get(0);
+        long total = net + tax;
+        Map<String, Object> d = Data.mapOf("po", po, "vendor", vendor, "invoiceNumber", invoiceNumber, "invoiceDate", invoiceDate, "amount", total, "currency", f.currency(), "note", SrcCore.cut(note, 500), "docKind", credit ? "CREDIT_MEMO" : "INVOICE", "taxAmount", tax, "lines", clean);
+        if (credit) d.put("creditFor", creditFor);
+        return core().insert(SrcDocTypes.PORTALINV, "SUBMITTED", f.company(), vendor, f.currency(), total, d, p.username());
+    }
+
     // ---- scorecard, queries -----------------------------------------------------------------------------------------------------------
 
     public Map<String, Object> scorecard(Principal p) {
@@ -341,5 +400,48 @@ public class PortalService {
         if (issuedOn != null) h.put("issuedOn", issuedOn);
         if (validTo != null) h.put("validTo", validTo);
         return engine.create("src", SrcDocTypes.SUPDOC, h, List.of(), derived(p));
+    }
+
+    // ---- wave W4: supplier change requests and bid files from the portal (SRC-023, SRC-019) ----------------------------------------------------
+
+    private Principal changePrincipal(Principal p) {
+        java.util.Set<String> perms = new java.util.LinkedHashSet<>(ENGINE_PERMISSIONS);
+        var t = com.alphaxine.alphavyne.src.api.SrcW3.docTypes().get(0);
+        perms.add(t.readPermission()); perms.add(t.createPermission()); perms.add(t.updatePermission()); perms.add("src.supplier_change.submit");
+        return new Principal(p.userId(), p.username(), p.displayName(), perms, Map.of("COMPANY_CODE", Set.of("*"), "PLANT", Set.of("*")));
+    }
+
+    /** A supplier asks for a change of its own profile, contact, bank or tax data: a change request for its own vendor, submitted at once. The buyer verifies and approves it; the master data is not changed here. */
+    @Transactional
+    public Doc raiseSupplierChange(Principal p, String changeKind, String fieldName, String currentValue, String proposedValue, String reason) {
+        Who w = vendorOnly(p);
+        if (fieldName == null || fieldName.isBlank() || proposedValue == null || proposedValue.isBlank()) throw new PlatformException.Invalid("Name the field and the new value.");
+        Map<String, Object> h = new LinkedHashMap<>();
+        h.put("vendor", w.vendor()); h.put("changeKind", changeKind); h.put("fieldName", SrcCore.cut(fieldName, 120)); h.put("proposedValue", SrcCore.cut(proposedValue, 500));
+        if (currentValue != null && !currentValue.isBlank()) h.put("currentValue", SrcCore.cut(currentValue, 500));
+        if (reason != null && !reason.isBlank()) h.put("reason", SrcCore.cut(reason, 500));
+        Principal ep = changePrincipal(p);
+        Doc d = engine.create("src", com.alphaxine.alphavyne.src.api.SrcW3.SUPPLIER_CHANGE, h, null, ep);
+        return engine.transition("src", com.alphaxine.alphavyne.src.api.SrcW3.SUPPLIER_CHANGE, d.number(), "submit", Map.of(), ep);
+    }
+
+    public List<Doc> mySupplierChanges(Principal p) { return core().byField(com.alphaxine.alphavyne.src.api.SrcW3.SUPPLIER_CHANGE, "vendor", vendorOnly(p).vendor()); }
+
+    /** The number of the caller's own draft bid on an event (a file can be attached only to it); the caller must have saved a draft first. */
+    public String draftBidNumber(Principal p, String event) {
+        Who w = vendorOnly(p);
+        event(event, w.vendor());
+        Doc b = myBid(event, w.vendor());
+        if (b == null) throw new PlatformException.Conflict("Save your bid as a draft first; then attach files to it.");
+        if (!"DRAFT".equals(b.status())) throw new PlatformException.Conflict("Your bid " + b.number() + " is " + b.status() + "; files can be attached to a draft only.");
+        return b.number();
+    }
+
+    /** The number of the caller's own bid on an event in any live status (to list its files). */
+    public String myBidNumber(Principal p, String event) {
+        Who w = vendorOnly(p);
+        event(event, w.vendor());
+        Doc b = myBid(event, w.vendor());
+        return b == null ? null : b.number();
     }
 }

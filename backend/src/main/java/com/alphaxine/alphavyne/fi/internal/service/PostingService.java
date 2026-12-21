@@ -1,6 +1,7 @@
 package com.alphaxine.alphavyne.fi.internal.service;
 
 import com.alphaxine.alphavyne.fi.api.BusinessEvents;
+import com.alphaxine.alphavyne.fi.api.LineDimensions;
 import com.alphaxine.alphavyne.fi.api.PostingApi;
 import com.alphaxine.alphavyne.fi.api.PostingPreview;
 import com.alphaxine.alphavyne.fi.api.PostingRequest;
@@ -52,9 +53,17 @@ public class PostingService implements PostingApi {
     private final LedgerStore ledgerStore;
     private final DocumentLinks links;
     private final Clock clock;
+    private final LedgerDimensionPolicy dimensions;
 
     public PostingService(DeterminationStore store, DeterminationService determination, LedgerService ledger, LedgerStore ledgerStore,
                           DocumentLinks links, Clock clock) {
+        this(store, determination, ledger, ledgerStore, links, clock, LedgerDimensionPolicy.OFF);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PostingService(DeterminationStore store, DeterminationService determination, LedgerService ledger, LedgerStore ledgerStore,
+                          DocumentLinks links, Clock clock, LedgerDimensionPolicy dimensions) {
+        this.dimensions = dimensions;
         this.store = store;
         this.determination = determination;
         this.ledger = ledger;
@@ -115,7 +124,7 @@ public class PostingService implements PostingApi {
                     l.partnerId() == null || l.partnerId().isBlank() ? null : l.partnerId()));
         }
         String narration = req.narration() == null || req.narration().isBlank() ? "Opening balances (data migration)" : req.narration().trim();
-        Draft draft = new Draft(req.companyCode(), req.postingDate(), EntryType.OPENING, EntryScope.ALL, narration, req.reference() == null ? req.sourceType() + ":" + req.sourceId() : req.reference(), List.copyOf(lines), null);
+        Draft draft = new Draft(req.companyCode(), req.postingDate(), EntryType.MIGRATION, EntryScope.ALL, narration, req.reference() == null ? req.sourceType() + ":" + req.sourceId() : req.reference(), List.copyOf(lines), null);
         errors.addAll(errors.isEmpty() ? ledger.dryRun(draft) : List.of());
         if (!errors.isEmpty()) throw new LedgerException(errors);
         String actor = actor(req.postedBy());
@@ -230,6 +239,8 @@ public class PostingService implements PostingApi {
         String txnCurrency = r.currency().equals(local) ? null : r.currency();
         List<Draft.DraftLine> lines = new ArrayList<>();
         List<PostingPreview.Line> preview = new ArrayList<>();
+        // A-1300: the ledger dimensions of the request and of an item (the item's win) reach the lines whose account does not forbid them (a cost object must not make the payable or bank line of the same document fail). Off = nothing.
+        LedgerDimensionPolicy.Inheritance inherit = dimensions.inheritance(co.code(), accounts);
         StringBuilder trace = new StringBuilder();
         for (PostingEvent.EventLine tl : ev.lines()) {
             boolean any = false;
@@ -247,7 +258,8 @@ public class PostingService implements PostingApi {
                     String memo = it.memo() != null && !it.memo().isBlank() ? it.memo() : ev.description();
                     Long dr = tl.debit() ? it.amount() : null;
                     Long cr = tl.debit() ? null : it.amount();
-                    lines.add(new Draft.DraftLine(res.account().code(), dr, cr, memo, txnCurrency, null, tl.subledger() != null ? r.partnerId() : null));
+                    LineDimensions ldims = inherit.of(res.account().code(), LineDimensions.merge(r.ledgerDimensions(), it.ledger()));
+                    lines.add(new Draft.DraftLine(res.account().code(), dr, cr, memo, txnCurrency, txnCurrency == null ? null : r.exchangeRate(), tl.subledger() != null ? r.partnerId() : null, ldims));
                     preview.add(new PostingPreview.Line(tl.side(), tl.accountKey(), tl.component(), res.account().code(), res.account().name(),
                             it.amount(), r.currency(), res.rule().id(), res.rule().description(), tl.subledger() != null ? r.partnerId() : null));
                     if (trace.length() > 0) trace.append("; ");

@@ -70,7 +70,9 @@ public class PlmDocTypes implements DocTypeProvider {
                 .line(new Field("replaces", "Base component replaced or removed", Type.MATERIAL, false)).line(new Field("qty", "Quantity (blank = that of the replaced component)", Type.QTY, false)).line(new Field("uom", "Unit", Type.UOM, false))
                 .line(new Field("otherCharacteristic", "Cannot be combined with this characteristic (EXCLUDE)", Type.TEXT, false)).line(new Field("otherValue", "... having this option (EXCLUDE)", Type.TEXT, false))
                 .transition(new Transition("activate", "Activate", List.of("DRAFT"), "ACTIVE", P_VF_ACTIVATE)).transition(new Transition("retire", "Retire", List.of("ACTIVE"), "RETIRED", P_VF_ACTIVATE)).build();
-        return List.of(bom, rt, ch, cr, bl, vf, document(), mbomxform(), stdpart(), requirement(), tracelink(), asbuilt(), bomxtract(), gendesign());
+        List<DocType> all = new java.util.ArrayList<>(List.of(PlmW4.bom(bom), PlmW4.routing(rt), ch, cr, bl, vf, PlmW4.document(document()), mbomxform(), stdpart(), requirement(), tracelink(), asbuilt(), bomxtract(), gendesign()));
+        all.addAll(PlmW4.docTypes());
+        return all;
     }
 
     /** PLM-010 / PLM-001: controlled document or model with revisions, markups, e-signature release; files are held in the content-addressed vault. */
@@ -184,6 +186,12 @@ public class PlmDocTypes implements DocTypeProvider {
 
     @Override
     public List<RefKind> refKinds() {
+        List<RefKind> all = new java.util.ArrayList<>(baseRefKinds());
+        all.addAll(PlmW4.refKinds());
+        return all;
+    }
+
+    private static List<RefKind> baseRefKinds() {
         return List.of(new RefKind(MODULE, WORK_CENTRE, "Work centres (the cost centre that carries the activity cost of an operation)",
                 List.of(new Field("name", "Name", Type.TEXT, true), new Field("plant", "Plant", Type.PLANT, true), new Field("costCentre", "Cost centre (organisation unit code)", Type.TEXT, true), new Field("capacityHoursPerDay", "Capacity (hours per day)", Type.NUMBER, false)), "workcentre"));
     }

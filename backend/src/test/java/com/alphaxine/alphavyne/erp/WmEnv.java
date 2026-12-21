@@ -35,7 +35,7 @@ public class WmEnv extends ErpEnv {
     public final com.alphaxine.alphavyne.wm.internal.service.ReplenishmentRequisitionService requisitions;
     public String m1, m2;
 
-    private WmEnv(Parts p, MutableClock clock) {
+    protected WmEnv(Parts p, MutableClock clock) {
         super(p);
         this.clock = clock;
         scans = new ScanService(core, warehouse, engine, p.audit(), p.clock(), List.of(new StubRfidReader()));

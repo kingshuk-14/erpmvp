@@ -13,11 +13,16 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class ParkedModules {
-    public static final String DEFAULTS = "ewm,tm,pp,qm,pm,plm,wm";
+    // one module per line, so that un-parking a module (a line removed) merges cleanly with another module's change
+    public static final String DEFAULTS = "ewm"
+            + ",tm"
+            + ",pm"
+            + ",plm"
+            + ",wm";   // pp and qm were un-parked on 2026-12-08 (wave 9b)
     public static final String MESSAGE = "Not part of your pilot \u2014 schema retained, no support";
 
-    /** Navigation entries of features that will not exist in the pilot (dead links fail late): launcher tile ids and module routes. The supplier portal tile (src-portal) is NOT hidden by default: it is built and is the only entry of external suppliers (A-741). */
-    public static final String HIDDEN_DEFAULTS = "/hcm/careersite,/hcm/outbound";
+    /** Navigation entries of features that will not exist in the pilot (dead links fail late): launcher tile ids and module routes. The supplier portal tile (/src-portal) IS hidden by default (A-741, 2026-12-08): the pilot has no external suppliers; it comes back behind its own decision. A launcher tile id is matched with or without the leading slash. */
+    public static final String HIDDEN_DEFAULTS = "/src-portal,/hcm/careersite,/hcm/outbound";
 
     private final List<String> ids, hidden;
 
@@ -35,7 +40,11 @@ public class ParkedModules {
     /** Navigation hidden by configuration (presentation only; the endpoints stay and stay permission-checked). */
     public List<String> hiddenNavigation() { return hidden; }
 
-    public boolean isHidden(String navKey) { return navKey != null && hidden.contains(navKey.toLowerCase(Locale.ROOT)); }
+    public boolean isHidden(String navKey) {
+        if (navKey == null) return false;
+        String k = navKey.toLowerCase(Locale.ROOT);
+        return hidden.contains(k) || hidden.contains(k.startsWith("/") ? k.substring(1) : "/" + k);
+    }
 
     public boolean isParked(String moduleId) { return moduleId != null && ids.contains(moduleId.toLowerCase(Locale.ROOT)); }
 

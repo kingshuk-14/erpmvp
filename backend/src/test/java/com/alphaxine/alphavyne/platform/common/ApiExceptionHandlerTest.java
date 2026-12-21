@@ -23,7 +23,7 @@ class ApiExceptionHandlerTest {
 
     private final ApiExceptionHandler handler = new ApiExceptionHandler();
 
-    private static int status(ResponseEntity<Map<String, List<String>>> r) { return r.getStatusCode().value(); }
+    private static int status(ResponseEntity<Map<String, Object>> r) { return r.getStatusCode().value(); }
 
     @Test void springMvcClientErrorsKeepTheirStatusAndTheErrorsShape() {
         var nf = handler.unexpected(new MvcStatus(HttpStatus.NOT_FOUND));

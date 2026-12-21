@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { platform } from './platformApi.js';
 import { useQuery } from '../api.js';
 import { Card, PageHeader } from '../components/ui.jsx';
+import { MicroKpi, ModuleTile as Tile, TileGrid } from '../components/Tile.jsx';
 import Icon from '../components/Icon.jsx';
 import { StatusChip } from '../components/Kpi.jsx';
 import { Badge } from '../components/ui.jsx';
-import { Sparkline } from '../charts/Sparkline.jsx';
 import { EmptyState, ErrorState, SkeletonBlock } from '../components/States.jsx';
 import { useAuth } from './Auth.jsx';
 import { useRecent } from './prefs.js';
@@ -16,7 +16,7 @@ import { dash } from '../dashboards/data.js';
 import { LAUNCH_KPIS, groupModules } from './launchKpis.js';
 import { moduleIcon } from '../shell/navIcons.js';
 
-function TileKpi({ id }) {
+function ModuleKpi({ id }) {
   const { can } = useAuth();
   const def = LAUNCH_KPIS[id];
   const [k, setK] = useState(undefined);   // undefined loading, null none
@@ -27,23 +27,16 @@ function TileKpi({ id }) {
     return () => { live = false; };
   }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!def || k === null) return null;
-  if (k === undefined) return <div className="tile-kpi" aria-hidden="true"><span className="skeleton" style={{ width: 80, height: 22 }} /></div>;
-  return (
-    <div className="tile-kpi">
-      <div><div className="tile-kpi-value num" style={k.tone ? { color: `var(--${k.tone})` } : undefined}>{k.value}</div><div className="tile-kpi-label">{k.label}</div></div>
-      {k.spark && <Sparkline data={k.spark} label={k.label} className="kpi-spark" />}
-    </div>
-  );
+  if (k === undefined) return <span className="skeleton" aria-hidden="true" style={{ inlineSize: 80, blockSize: 22 }} />;
+  return <MicroKpi value={k.value} label={k.label} tone={k.tone} spark={k.spark} />;
 }
 
 function ModuleTile({ m, parked }) {
   const planned = /^PLANNED/i.test(m.description ?? '');
   return (
-    <Link to={m.route} className="tile">
-      <div className="tile-head"><span className="tile-icon"><Icon name={moduleIcon(m.id)} size={22} /></span><h2>{m.name}</h2>{parked && <Badge tone="orange">Not in pilot</Badge>}</div>
-      <p>{(m.description ?? '').replace(/^PLANNED, not built yet\.\s*/i, '')}</p>
-      {planned ? <div className="tile-kpi"><StatusChip tone="neutral">Planned, not built yet</StatusChip></div> : <TileKpi id={m.id} />}
-    </Link>
+    <Tile to={m.route} icon={moduleIcon(m.id)} title={m.name} badge={parked && <Badge tone="orange">Not in pilot</Badge>}
+      description={(m.description ?? '').replace(/^PLANNED, not built yet\.\s*/i, '')}
+      footer={planned ? <StatusChip tone="neutral">Planned, not built yet</StatusChip> : <ModuleKpi id={m.id} />} />
   );
 }
 
@@ -52,7 +45,7 @@ function ApprovalsCard() {
   const q = useQuery(() => (can('workflow.inbox.read') ? dash.inbox() : Promise.resolve(null)), []);
   if (!can('workflow.inbox.read')) return null;
   return (
-    <Card title="Pending approvals" right={<Link to="/approvals" className="widget-link">Open inbox <Icon name="arrow-right" size={14} /></Link>}>
+    <Card title="Pending approvals" right={<Link to="/approvals">Open inbox <Icon name="arrow-right" size={14} /></Link>}>
       {q.error ? <ErrorState errors={q.error.errors ?? [String(q.error)]} title="Could not load approvals" />
         : !q.data ? <SkeletonBlock lines={3} />
         : q.data.length === 0 ? <EmptyState icon="check-circle" title="All clear">Nothing is waiting for your approval.</EmptyState>
@@ -87,14 +80,9 @@ export default function Launcher() {
           {dashboards.length > 0 && (
             <section aria-label="Dashboards">
               <h2 className="lp-section-title"><Icon name="bars" size={18} />Dashboards</h2>
-              <div className="lp-grid">
-                {dashboards.map((d) => (
-                  <Link key={d.id} to={d.path} className="tile" aria-label={d.title}>
-                    <div className="tile-head"><span className="tile-icon"><Icon name={d.icon} size={22} /></span><h2>{d.title}</h2></div>
-                    <p>{d.description}</p>
-                  </Link>
-                ))}
-              </div>
+              <TileGrid kind="module">
+                {dashboards.map((d) => <Tile key={d.id} to={d.path} icon={d.icon} title={d.title} description={d.description} footer={false} ariaLabel={d.title} />)}
+              </TileGrid>
             </section>
           )}
           <div className="lp-two">
@@ -106,13 +94,13 @@ export default function Launcher() {
                     {groupModules(q.data).map((g) => (
                       <section key={g.name} aria-label={g.name} className="lp-group">
                         <h2 className="lp-section-title">{g.name}</h2>
-                        <div className="tiles">{g.items.map((m) => <ModuleTile key={m.id} m={m} parked={parkedIds.includes(m.id)} />)}</div>
+                        <TileGrid kind="module">{g.items.map((m) => <ModuleTile key={m.id} m={m} parked={parkedIds.includes(m.id)} />)}</TileGrid>
                       </section>
                     ))}
                     {me.adminConsole && (
                       <section aria-label="Administration" className="lp-group">
                         <h2 className="lp-section-title">Administration</h2>
-                        <div className="tiles"><Link to="/admin" className="tile admin"><div className="tile-head"><span className="tile-icon"><Icon name="settings" size={22} /></span><h2>Admin Console</h2></div><p>Organisation, users and roles, number ranges, master data</p></Link></div>
+                        <TileGrid kind="module"><Tile to="/admin" icon="settings" neutral title="Admin Console" description="Organisation, users and roles, number ranges, master data" footer={false} /></TileGrid>
                       </section>
                     )}
                     {q.data.length === 0 && !me.adminConsole && <Card><p>No modules are assigned to your roles yet. Ask an administrator.</p></Card>}

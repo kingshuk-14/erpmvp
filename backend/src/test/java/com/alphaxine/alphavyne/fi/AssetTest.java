@@ -157,7 +157,7 @@ class AssetTest {
         // remaining (1,500,000 - 100,000) over 11 months
         assertEquals(127_273, e.run("2026-05", "2026-05-31").amount());
         Doc down = e.engine.transition("fi", FiDocTypes.ASSET, a.number(), "revalue", Map.of("newGrossValue", 1_400_000L, "revaluationDate", "2026-06-01"), AssetEnv.FIN);
-        assertEquals(100_000, balance(e, "550800"), "a decrease goes to the loss account (provisional policy, see A-13)");
+        assertEquals(100_000, balance(e, "551000"), "a decrease goes to the loss account (provisional policy, see A-13)");
         assertEquals(200_000, Data.lng(down.data(), "revalAdj"));
         assertThrows(PlatformException.Invalid.class, () -> e.engine.transition("fi", FiDocTypes.ASSET, a.number(), "revalue", Map.of("newGrossValue", 1_400_000L, "revaluationDate", "2026-06-02"), AssetEnv.FIN));
         assertThrows(PlatformException.Invalid.class, () -> e.engine.transition("fi", FiDocTypes.ASSET, a.number(), "revalue", Map.of("newGrossValue", 100_000L, "revaluationDate", "2026-06-02"), AssetEnv.FIN));

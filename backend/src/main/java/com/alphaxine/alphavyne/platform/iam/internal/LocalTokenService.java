@@ -29,7 +29,7 @@ public final class LocalTokenService {
 
     public Duration defaultTtl() { return ttl; }
 
-    public record Issued(String token, long expiresAtEpochSeconds) {}
+    public record Issued(String token, long expiresAtEpochSeconds, String id) {}
 
     public Issued issue(String userId, String username) { return issue(userId, username, Map.of(), ttl); }
 
@@ -37,10 +37,11 @@ public final class LocalTokenService {
     public Issued issue(String userId, String username, Map<String, Object> extraClaims, Duration lifetime) {
         Instant now = clock.instant();
         Instant exp = now.plus(lifetime);
+        String jti = UUID.randomUUID().toString();
         JwtClaimsSet.Builder b = JwtClaimsSet.builder().issuer(ISSUER).subject(userId).issuedAt(now).expiresAt(exp)
-                .id(UUID.randomUUID().toString()).claim("preferred_username", username);
+                .id(jti).claim("preferred_username", username);
         extraClaims.forEach(b::claim);
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), b.build())).getTokenValue();
-        return new Issued(token, exp.getEpochSecond());
+        return new Issued(token, exp.getEpochSecond(), jti);
     }
 }

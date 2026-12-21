@@ -82,13 +82,26 @@ class IntercompanyTest {
     }
 
     @Test
-    void validationRefusesUnknownCompaniesAGroupCurrencyMismatchAndMissingPartnerConfiguration() {
+    void validationRefusesUnknownCompaniesAndAGroupCurrencyMismatch() {
         Doc bad = new Doc(0, FiExt.ICELIM, "IE-2", null, "DRAFT", null, null, null, 0, Map.of("companyCodes", "1000,9999", "asOf", "2026-11-30", "groupCurrency", "INR"), "t", Instant.now(), "t", Instant.now(), 0);
         assertThrows(PlatformException.Invalid.class, () -> ic.beforeSave(bad));
         Doc usd = bad.put("companyCodes", "1000,2000").put("groupCurrency", "USD");
         assertThrows(PlatformException.Invalid.class, () -> ic.beforeSave(usd));
         Doc ok = bad.put("companyCodes", "1000,2000");
-        assertThrows(PlatformException.Invalid.class, () -> ic.onTransition(ic.beforeSave(ok), "calculate"), "no intercompany partners configured");
+        assertEquals(Boolean.TRUE, ic.onTransition(ic.beforeSave(ok), "calculate").data().get("noPartners"), "no intercompany partners configured: the run completes with nothing to eliminate (FI-010 pilot decision)");
         assertTrue(Data.str(ok.data(), "asOf") != null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theEngineRunsWithNoPartnerConfiguredAndSaysThereIsNothingToEliminate() {
+        // FI-010 pilot decision: single entity, no partners configured; the run completes (built, not exercised), it does not fail
+        sell(100_00); buy(100_00);
+        Doc d = run();
+        assertTrue(((List<Object>) d.data().get("pairs")).isEmpty()); assertTrue(((List<Object>) d.data().get("entries")).isEmpty());
+        assertEquals(Boolean.TRUE, d.data().get("noPartners")); assertTrue(String.valueOf(d.data().get("note")).contains("not been exercised"));
+        stores.of("fi").insert(d.withNumber("IE-1").withStatus("CALCULATED"));
+        Map<String, Object> tb = ic.consolidatedTrialBalance("IE-1");
+        assertEquals(Boolean.TRUE, tb.get("balanced")); assertEquals(Boolean.TRUE, tb.get("eliminationsBalanced"));
     }
 }

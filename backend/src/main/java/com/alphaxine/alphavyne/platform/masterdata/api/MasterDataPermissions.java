@@ -13,6 +13,7 @@ public class MasterDataPermissions implements PermissionProvider {
     public static final String MATERIAL_READ = "masterdata.material.read";
     public static final String MATERIAL_CREATE = "masterdata.material.create";
     public static final String MATERIAL_UPDATE = "masterdata.material.update";
+    public static final String CHANGE_READ = "masterdata.change.read", CHANGE_APPROVE = "masterdata.change.approve";
     public static final String IMPORT_RUN = "masterdata.import.run";
     public static final String UOM_READ = "masterdata.uom.read";
     public static final String UOM_CREATE = "masterdata.uom.create";
@@ -28,6 +29,8 @@ public class MasterDataPermissions implements PermissionProvider {
                 new PermissionDef(BP_READ, "View business partners"),
                 new PermissionDef(BP_CREATE, "Create business partners"),
                 new PermissionDef(BP_UPDATE, "Change business partners"),
+                new PermissionDef(CHANGE_READ, "See business partner change requests and possible duplicates"),
+                new PermissionDef(CHANGE_APPROVE, "Approve or reject a business partner change request made by someone else"),
                 new PermissionDef(MATERIAL_READ, "View materials"),
                 new PermissionDef(MATERIAL_CREATE, "Create materials"),
                 new PermissionDef(MATERIAL_UPDATE, "Change materials"),

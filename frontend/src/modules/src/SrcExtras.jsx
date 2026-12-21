@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Async, Badge, Card, Empty } from '../../components/ui.jsx';
+import { Async, Badge, Card, Empty, Tile } from '../../components/ui.jsx';
 import { useQuery } from '../../api.js';
 import { useAuth } from '../../platform/Auth.jsx';
 import { Feedback, useAction } from '../../admin/common.jsx';
@@ -84,7 +84,7 @@ export function Evaluation({ doc }) {
     <Card title="Questionnaire evaluation">
       <Feedback state={st} />
       {resp.length === 0 ? <Empty>No responses yet.</Empty> : resp.map((r) => (
-        <div key={r.response} className="subcard">
+        <Tile key={r.response} dense>
           <h4><Link className="mono" to={`/src/rfxresp/${r.response}`}>{r.response}</Link> {r.vendor} <Badge tone={r.status === 'SCORED' ? 'green' : 'gray'}>{r.status}</Badge> {r.disqualified && <Badge tone="red">disqualified</Badge>} {r.scoreBp != null && <strong>{r.scoreBp / 100} / 100</strong>}</h4>
           <table className="tbl compact" aria-label={`Answers of ${r.vendor}`}>
             <thead><tr><th>#</th><th>Section</th><th>Question</th><th>Answer</th><th className="r">Score</th></tr></thead>
@@ -102,7 +102,7 @@ export function Evaluation({ doc }) {
           {(r.pendingManual ?? []).length > 0 && r.status === 'SUBMITTED' && can('src.rfxresp.scores') && (
             <button className="btn" onClick={() => run(() => src.enterScores(r.response, Object.fromEntries((r.pendingManual ?? []).map((n) => [String(n), Number(scores[`${r.response}:${n}`])]).filter(([, v]) => Number.isFinite(v)))), 'Scores saved.')}>Save hand scores of {r.vendor}</button>
           )}
-        </div>
+        </Tile>
       ))}
       {['CLOSED', 'COMPLETED'].includes(doc.status) && can('src.rfq.create') && resp.some((r) => r.status === 'SCORED') && (
         <form className="form-grid" aria-label="Follow-up event" onSubmit={async (e) => { e.preventDefault(); const n = await run(() => src.followUp(doc.number, { rfxType: fu.rfxType, topN: Number(fu.topN), title: fu.title || undefined, deadline: fu.deadline }), 'Follow-up event created.'); if (n) nav(`/src/rfq/${n.number}`); }}>

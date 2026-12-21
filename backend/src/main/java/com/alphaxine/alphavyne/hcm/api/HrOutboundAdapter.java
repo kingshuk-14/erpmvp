@@ -9,6 +9,9 @@ public interface HrOutboundAdapter {
     /** Channels this adapter serves: JOB_BOARD, SOCIAL, EMAIL, ACCESS_CONTROL, PROVISIONING. */
     boolean supports(String channel);
 
+    /** True for the catch-all that only records (LogOnlyOutboundAdapter): used only when no other adapter serves the channel, whatever the bean order. */
+    default boolean fallback() { return false; }
+
     /** @return the outcome; an exception is recorded as FAILED with its message. */
     Result deliver(Message message);
 

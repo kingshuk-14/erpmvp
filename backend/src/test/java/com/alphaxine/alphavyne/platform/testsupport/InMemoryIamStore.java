@@ -59,9 +59,22 @@ public class InMemoryIamStore implements IamStore {
     }
     @Override public synchronized void upsertPermissions(List<PermissionDef> defs) { defs.forEach(d -> perms.put(d.code(), d)); }
     @Override public synchronized List<PermissionDef> permissions() { return new ArrayList<>(perms.values()); }
+    private final Map<String, Set<String>> includes = new TreeMap<>();
     @Override public synchronized Set<String> permissionsOfUser(String id) {
         Set<String> out = new TreeSet<>();
-        for (String r : userRoles.getOrDefault(id, Set.of())) out.addAll(rolePerms.getOrDefault(r, Set.of()));
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(userRoles.getOrDefault(id, Set.of()));
+        Set<String> seen = new java.util.HashSet<>();
+        while (!todo.isEmpty()) {
+            String r = todo.pop();
+            if (!seen.add(r)) continue;
+            out.addAll(rolePerms.getOrDefault(r, Set.of()));
+            todo.addAll(includes.getOrDefault(r, Set.of()));
+        }
         return out;
+    }
+    @Override public synchronized Map<String, Set<String>> roleIncludes() { Map<String, Set<String>> m = new TreeMap<>(); includes.forEach((k, v) -> m.put(k, new TreeSet<>(v))); return m; }
+    @Override public synchronized void setRoleIncludes(String role, Set<String> inc) {
+        for (String c : inc) if (!roles.containsKey(c)) throw new IllegalStateException("FK violation: role " + c);
+        if (inc.isEmpty()) includes.remove(role); else includes.put(role, new TreeSet<>(inc));
     }
 }

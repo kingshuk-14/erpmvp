@@ -48,7 +48,8 @@ final class HcmWave5Types {
     static List<RefKind> refKinds() {
         return List.of(
                 new RefKind(MODULE, R_COUNTRY_FIELD, "Country-specific employee data fields (definitions are yours; none are shipped, A-23)", List.of(text("country", "Country (ISO code, as in the employee's country of work)", true), text("key", "Field key (letters, digits, underscore)", true),
-                        text("label", "Label", true), bool("required", "Required"), text("pattern", "Allowed format as a regular expression (blank = any)", false), num("maxLength", "Longest value (blank = 100)", false), bool("confidential", "Visible to HR and the person only")), "countryfield"),
+                        text("label", "Label", true), bool("required", "Required"), text("pattern", "Allowed format as a regular expression (blank = any)", false), num("maxLength", "Longest value (blank = 100)", false), bool("confidential", "Visible to HR and the person only"),
+                        num("minLength", "Shortest value (blank = no minimum; HCM-011)", false), text("allowedValues", "Allowed values, comma separated (blank = any; HCM-011)", false), text("hint", "Help text shown with the field", false)), "countryfield"),
                 new RefKind(MODULE, R_PAY_GROUP, "Pay groups (STRUCTURE ONLY: payroll is not built, A-20)", List.of(text("name", "Name", true), text("country", "Country (ISO code)", true), new Field("currency", "Currency", Type.CURRENCY, true), new Field("companyCode", "Company code", Type.COMPANY, true),
                         Field.enumOf("frequency", "Pay frequency", true, "MONTHLY", "SEMI_MONTHLY", "BIWEEKLY", "WEEKLY")), "paygroup"),
                 new RefKind(MODULE, R_PAY_RULESET, "Payroll rule sets (EMPTY SHELLS: the statutory content must come from a signed-off specification, A-20)", List.of(text("name", "Name", true), text("country", "Country (ISO code)", true), text("version", "Version of the specification", true),

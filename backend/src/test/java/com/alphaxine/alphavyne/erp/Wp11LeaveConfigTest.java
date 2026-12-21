@@ -102,7 +102,7 @@ class Wp11LeaveConfigTest {
         HcmFix f = new HcmFix(on("2026-09-30"));
         f.ref("LEAVE_TYPE", "UP", m("name", "Upfront (test)", "annualDays", 24L, "proRata", true));
         f.ref("LEAVE_TYPE", "MO", m("name", "Monthly (test)", "annualDays", 24L, "accrual", "MONTHLY", "proRata", true));
-        f.ref("LEAVE_TYPE", "OFF", m("name", "Flag off (test)", "annualDays", 24L));
+        f.ref("LEAVE_TYPE", "OFF", m("name", "Flag off (test)", "annualDays", 24L, "proRata", false));
         Doc joiner = f.emp("Joiner", "CC-1", null, "joiner", m("joiningDate", "2026-07-15"));
         Doc veteran = f.emp("Veteran", "CC-1", null, "vet", m("joiningDate", "2020-01-10"));
         Map<String, Object> b = f.e.people.leaveBalance(joiner.number(), 2026);
@@ -119,7 +119,7 @@ class Wp11LeaveConfigTest {
     @Test void theCarryOverCapIsAppliedAndCarriedDaysExpireAfterTheConfiguredMonth() {
         HcmFix f = new HcmFix(on("2026-09-30"));
         f.ref("LEAVE_TYPE", "VAC", m("name", "Vacation (test)", "annualDays", 20L, "carryOverDays", 5L, "carryOverExpiryMonths", 3L));
-        f.ref("LEAVE_TYPE", "NOEXP", m("name", "No expiry (test)", "annualDays", 20L, "carryOverDays", 5L));
+        f.ref("LEAVE_TYPE", "NOEXP", m("name", "No expiry (test)", "annualDays", 20L, "carryOverDays", 5L, "carryOverExpiryMonths", 0L));
         Doc boss = f.emp("Boss", "CC-1", null, "boss", m());
         Doc anna = f.emp("Anna", "CC-1", boss.number(), "anna", m());
         Principal bossU = f.user("boss"), annaU = f.user("anna");

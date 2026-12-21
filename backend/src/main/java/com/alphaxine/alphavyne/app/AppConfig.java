@@ -26,6 +26,6 @@ public class AppConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         if (allowedOrigins == null || allowedOrigins.length == 0 || (allowedOrigins.length == 1 && allowedOrigins[0].isBlank())) return;   // same-origin deployments (nginx proxy) configure no CORS at all
         registry.addMapping("/api/**").allowedOrigins(allowedOrigins)
-                .allowedMethods("GET", "POST", "PUT", "DELETE").allowedHeaders("Authorization", "Content-Type");
+                .allowedMethods("GET", "POST", "PUT", "DELETE").allowedHeaders("Authorization", "Content-Type", "X-Request-Id").exposedHeaders("X-Request-Id");
     }
 }

@@ -9,12 +9,40 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { mm } from '../../docs/docApi.js';
 import { FieldInput } from '../../docs/Inputs.jsx';
 import { showValue } from '../../docs/fields.js';
+import { downloadPdf } from '../../docs/pdfDownload.js';
 import { GrIrPage } from './GrIr.jsx';
+import { a1Page } from '../a1/A1Reports.jsx';
+import { w2ActionPage } from '../w2/actions.jsx';
+import { w4ActionPage } from '../w4/actions.jsx';
+import { InvoiceReviewPage } from './InvoiceReview.jsx';
 import { CatalogueImport, ClassificationSearch, PunchOut, Shop, Forecast, StockAtVendor, SubconExtras, SupplierRisk, TradeExtras, VendorRanking } from './MmMaterialsPages.jsx';
+
+const MmMsmeOverdue = a1Page('mm-msme-overdue'), MmScheduleOverdue = a1Page('mm-schedule-overdue'), MmBatchDetermine = a1Page('mm-batch-determine'), MmPlanReq = w2ActionPage('mm-plan-requisitions');
+const MmErsProposal = a1Page('mm-ers-proposal'), MmErsDraft = w4ActionPage('mm-ers-draft'), MmRevalProposal = w4ActionPage('mm-reval-proposal'), MmSimulate = w4ActionPage('mm-simulate');
+const MmOutlineConsumption = a1Page('mm-outline-consumption');
+const MmOpenOrders = a1Page('mm-open-orders'), MmOverdue = a1Page('mm-overdue'), MmOrderHistory = a1Page('mm-order-history'), MmSpend = a1Page('mm-spend'), MmStockOnDate = a1Page('mm-stock-on-date'),
+  MmDuplicateVendors = a1Page('mm-duplicate-vendors'), MmChangeHistory = a1Page('mm-change-history'), MmAsnReceipt = a1Page('mm-asn-receipt');
 
 const NAV = [
   ['/mm/stock', 'Stock overview', 'mm.stock.read'],
   ['/mm/reorder', 'Reorder', 'mm.stock.read'],
+  ['/mm/physcount', 'Physical inventory counts', 'mm.physcount.read'],
+  ['/mm/msme-overdue', 'MSME overdue invoices', 'mm.msme.report'],
+  ['/mm/batch_master', 'Batch master', 'mm.batch_master.read'],
+  ['/mm/batch-determine', 'Batch determination', 'mm.batch.determine'],
+  ['/mm/po_schedule', 'Order schedule lines', 'mm.po_schedule.read'],
+  ['/mm/schedule-overdue', 'Overdue schedule lines', 'mm.poschedule.report'],
+  ['/mm/plan-requisitions', 'Requisitions from planning', 'mm.plan.requisitions'],
+  ['/mm/ers-proposal', 'Receipt settlement proposal', 'mm.ers.run'],
+  ['/mm/ers-draft', 'Draft an ERS invoice', 'mm.ers.run'],
+  ['/mm/reval-proposal', 'Revaluation proposal', 'mm.reval.propose'],
+  ['/mm/simulate', 'Simulate a goods movement', 'mm.movement.simulate'],
+  ['/mm/outline_agreement', 'Outline agreements', 'mm.outline_agreement.read'],
+  ['/mm/outline-consumption', 'Outline agreement consumption', 'mm.outline.report'],
+  ['/mm/cat_movement', 'Catalogue movements', 'mm.cat_movement.read'],
+  ['/mm/revaluation', 'Revaluation and provisions', 'mm.revaluation.read'],
+  ['/mm/receipt_cost', 'Landed cost on receipts', 'mm.receipt_cost.read'],
+  ['/mm/open_grir_load', 'Opening GR/IR load', 'mm.open_grir_load.read'],
   ['/mm/tracking', 'Batches and serials', 'mm.stock.read'],
   ['/mm/ageing', 'Ageing and expiry', 'mm.stock.read'],
   ['/mm/grir', 'GR/IR balance (aged)', 'mm.grir.read'],
@@ -23,8 +51,10 @@ const NAV = [
   ['/mm/schedule', 'Delivery schedules', 'mm.schedule.read'],
   ['/mm/contract-consumption', 'Contract consumption', 'mm.contractconsumption.read'],
   ['/mm/po', 'Purchase orders', 'mm.po.read'],
+  ['/mm/pochange', 'Purchase order changes', 'mm.pochange.read'],
   ['/mm/gr', 'Goods receipts', 'mm.gr.read'],
   ['/mm/iv', 'Vendor invoices', 'mm.iv.read'],
+  ['/mm/invoice-review', 'Invoice review (3-way match)', 'mm.match.read'],
   ['/mm/move', 'Material movements', 'mm.move.read'],
   ['/mm/sto', 'Stock transfer orders', 'mm.sto.read'],
   ['/mm/matdocs', 'Material documents', 'mm.matdoc.read'],
@@ -43,6 +73,17 @@ const NAV = [
   ['/mm/forecast', 'Demand forecast', 'mm.forecast.read'],
   ['/mm/impship', 'Import / export files', 'mm.impship.read'],
   ['/mm/landedcost', 'Landed cost', 'mm.landedcost.read'],
+  ['/mm/poconf', 'Order confirmations', 'mm.poconf.read'],
+  ['/mm/ses', 'Service entry sheets', 'mm.ses.read'],
+  ['/mm/invplan', 'Invoicing plans', 'mm.invplan.read'],
+  ['/mm/open-orders', 'Open order lines', 'mm.b2report.read'],
+  ['/mm/overdue', 'Overdue deliveries', 'mm.b2report.read'],
+  ['/mm/order-history', 'Order history', 'mm.b2report.read'],
+  ['/mm/spend', 'Purchasing spend', 'mm.b2report.read'],
+  ['/mm/stock-on-date', 'Stock on a key date', 'mm.keydatestock.read'],
+  ['/mm/asn-receipt', 'Receipt from shipping notice', 'mm.b2report.read'],
+  ['/mm/duplicate-vendors', 'Duplicate vendors', 'mm.vendorduplicates.read'],
+  ['/mm/change-history', 'Change history', 'mm.changehistory.read'],
 ];
 const R = '/mm';
 const money = (v) => showValue({ type: 'MONEY' }, v);
@@ -236,6 +277,30 @@ function MatchPanel({ doc }) {
   );
 }
 
+function PoDocument({ doc }) {
+  const { can } = useAuth();
+  const [run, st] = useAction();
+  const [tick, setTick] = useState(0);
+  const printable = can('mm.po.print') && ['RELEASED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED'].includes(doc.status);
+  const q = useQuery(() => (printable ? mm.poStatus(doc.number) : Promise.resolve(null)), [doc.number, doc.status, tick]);
+  if (!printable) return null;
+  return (
+    <Card title="Purchase order document">
+      <Feedback state={st} />
+      <Async q={q}>{(s) => s && (s.enabled ? (
+        <>
+          {s.transmittedAt && <p role="status">Sent to {s.transmittedTo} at {s.transmittedAt}.</p>}
+          <button type="button" className="btn" onClick={() => run(async () => { downloadPdf(await mm.poPdf(doc.number)); return true; }, 'Purchase order PDF downloaded.')}>Download purchase order PDF</button>
+          {can('mm.po.send') && (
+            <button type="button" className="btn" disabled={st.busy} onClick={async () => { const r = await run(async () => { const x = await mm.poSend(doc.number); if (!x.sent) throw Object.assign(new Error(x.detail), { errors: [x.detail] }); return x; }, 'Sent to the vendor.'); if (r) setTick((n) => n + 1); }}>Send to vendor by e-mail</button>
+          )}
+          {can('mm.po.send') && !s.channelAvailable && <p className="muted">No e-mail channel is connected yet: sending does nothing until it is.</p>}
+        </>
+      ) : <p className="muted">The purchase order PDF is switched off (setting mm.po_pdf_enabled).</p>)}</Async>
+    </Card>
+  );
+}
+
 function PoExtras({ doc }) {
   const { can } = useAuth();
   const nav = useNavigate();
@@ -368,7 +433,7 @@ function GrExtras({ doc }) {
 const extras = (doc, type) => {
   if (type.kind === 'GR') return <GrExtras doc={doc} />;
   if (type.kind === 'IV') return <MatchPanel doc={doc} />;
-  if (type.kind === 'PO') return <PoExtras doc={doc} />;
+  if (type.kind === 'PO') return <><PoDocument doc={doc} /><PoExtras doc={doc} /></>;
   if (type.kind === 'PR') return <PrExtras doc={doc} />;
   if (type.kind === 'SCHEDULE') return <ScheduleExtras doc={doc} />;
   if (type.kind === 'SUBCON') return <SubconExtras doc={doc} />;
@@ -383,11 +448,21 @@ export default function MmApp() {
         <Route element={<ModuleShell title="Materials (MM)" tag="Purchasing, receiving, invoice verification, stock" nav={NAV} />}>
           <Route index element={<Navigate to="stock" replace />} />
           <Route path="stock" element={<StockOverview />} />
+          <Route path="msme-overdue" element={<MmMsmeOverdue />} />
+          <Route path="schedule-overdue" element={<MmScheduleOverdue />} />
+          <Route path="batch-determine" element={<MmBatchDetermine />} />
+          <Route path="plan-requisitions" element={<MmPlanReq />} />
+          <Route path="ers-proposal" element={<MmErsProposal />} />
+          <Route path="ers-draft" element={<MmErsDraft />} />
+          <Route path="reval-proposal" element={<MmRevalProposal />} />
+          <Route path="simulate" element={<MmSimulate />} />
+          <Route path="outline-consumption" element={<MmOutlineConsumption />} />
           <Route path="matdocs" element={<MatDocs />} />
           <Route path="reorder" element={<Reorder />} />
           <Route path="tracking" element={<Tracking />} />
           <Route path="ageing" element={<Ageing />} />
           <Route path="grir" element={<GrIrPage />} />
+          <Route path="invoice-review" element={<InvoiceReviewPage />} />
           <Route path="po-from-contract" element={<PoFromContract />} />
           <Route path="contract-consumption" element={<ContractConsumption />} />
           <Route path="classification-search" element={<ClassificationSearch />} />
@@ -395,6 +470,14 @@ export default function MmApp() {
           <Route path="vendor-ranking" element={<VendorRanking />} />
           <Route path="supplier-risk" element={<SupplierRisk />} />
           <Route path="forecast" element={<Forecast />} />
+          <Route path="open-orders" element={<MmOpenOrders />} />
+          <Route path="overdue" element={<MmOverdue />} />
+          <Route path="order-history" element={<MmOrderHistory />} />
+          <Route path="spend" element={<MmSpend />} />
+          <Route path="stock-on-date" element={<MmStockOnDate />} />
+          <Route path="asn-receipt" element={<MmAsnReceipt />} />
+          <Route path="duplicate-vendors" element={<MmDuplicateVendors />} />
+          <Route path="change-history" element={<MmChangeHistory />} />
           <Route path="shop" element={<Shop />} />
           <Route path="catalogue-import" element={<CatalogueImport />} />
           <Route path="punchout-start" element={<PunchOut />} />

@@ -28,12 +28,20 @@ import org.springframework.stereotype.Service;
 @Service
 public class BillingPlanService {
     private final RecordStores stores;
+    /** PS-041: with ps.billplan.approval_enabled on, activation goes through the approval chain configured for billing plans. */
+    public boolean approvalOnActivation(Doc d) { return config.bool(com.alphaxine.alphavyne.ps.api.PsB1.CFG_BILLPLAN_APPROVAL, d.companyCode()); }
+
     private final ConfigApi config;
     private final ProjectBillingApi billing;
     private final EvmService evm;
     private final Clock clock;
 
-    public BillingPlanService(RecordStores stores, ConfigApi config, ProjectBillingApi billing, EvmService evm, Clock clock) { this.stores = stores; this.config = config; this.billing = billing; this.evm = evm; this.clock = clock; }
+    private final StructureRules structure;
+
+    public BillingPlanService(RecordStores stores, ConfigApi config, ProjectBillingApi billing, EvmService evm, Clock clock) { this(stores, config, billing, evm, clock, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public BillingPlanService(RecordStores stores, ConfigApi config, ProjectBillingApi billing, EvmService evm, Clock clock, StructureRules structure) { this.stores = stores; this.config = config; this.billing = billing; this.evm = evm; this.clock = clock; this.structure = structure; }
 
     private RecordStore store() { return stores.of("ps"); }
 
@@ -64,6 +72,7 @@ public class BillingPlanService {
             if (Data.str(l, "wbs") != null) {
                 boolean found = Data.lines(prj.data()).stream().anyMatch(w -> Data.str(l, "wbs").equals(Data.str(w, "wbs")) && Data.bool(w, "leaf"));
                 if (!found) errors.add("Milestone " + (i + 1) + ": WBS element " + Data.str(l, "wbs") + " is not a leaf of project " + prj.number() + ".");
+                else if (structure != null) for (String b : structure.billingBlockers(prj, Data.str(l, "wbs"))) errors.add("Milestone " + (i + 1) + ": " + b);
             }
             i++;
         }
@@ -96,8 +105,15 @@ public class BillingPlanService {
         if (!unmet.isEmpty()) throw new PlatformException.Invalid("Stage gate " + String.join(", ", unmet) + " must be passed before anything can be invoiced.");
     }
 
-    private ProjectBillingApi.Issued issue(Doc plan, Doc prj, String kind, long net, long tax, String ref, String text, Principal by) {
-        return billing.issue(new ProjectBillingApi.Invoice(prj.companyCode(), LocalDate.now(clock), prj.currency(), Data.str(prj.data(), "customer"), net, tax, prj.number(), plan.number(), kind, ref, text), by);
+    private ProjectBillingApi.Issued issue(Doc plan, Doc prj, String kind, long net, long tax, String ref, String text, Principal by) { return issue(plan, prj, kind, net, tax, ref, text, 0L, false, null, by); }
+
+    private ProjectBillingApi.Issued issue(Doc plan, Doc prj, String kind, long net, long tax, String ref, String text, long retention, boolean retentionReceivable, String advanceRef, Principal by) {
+        return billing.issue(new ProjectBillingApi.Invoice(prj.companyCode(), LocalDate.now(clock), prj.currency(), Data.str(prj.data(), "customer"), net, tax, prj.number(), plan.number(), kind, ref, text, retention, retentionReceivable, advanceRef), by);
+    }
+
+    /** The posted advance invoice of this plan, which later balance invoices reference (A-32: the advance is taxed on receipt, the balance invoice is for the value after recovery). */
+    private static String advanceInvoice(Doc plan) {
+        return invoices(plan.data()).stream().filter(x -> "ADVANCE".equals(Data.str(x, "kind")) && "POSTED".equals(x.get("status"))).map(x -> Data.str(x, "number")).findFirst().orElse(null);
     }
 
     public Doc onTransition(Doc plan, String action, Map<String, Object> p, Principal by) {
@@ -137,6 +153,7 @@ public class BillingPlanService {
                 long advAmt = Data.lng(plan.data(), "advanceAmount");
                 if (advAmt > 0 && Data.lng(plan.data(), "advanceInvoiced") == 0) throw new PlatformException.Invalid("Invoice the advance before the first stage so that it can be recovered.");
                 requireGates(prj.number());
+                if (structure != null && Data.str(l, "wbs") != null) { List<String> bb = structure.billingBlockers(prj, Data.str(l, "wbs")); if (!bb.isEmpty()) throw new PlatformException.Invalid(bb); }
                 long gross = Data.lng(l, "gross"), retention = bp(gross, Data.lng(plan.data(), "retentionBp")), recovery = 0;
                 if (advAmt > 0) {
                     boolean last = lines.stream().filter(x -> !Boolean.TRUE.equals(x.get("billed")) && "STAGE".equals(Data.str(x, "kind"))).count() == 1 && "STAGE".equals(Data.str(l, "kind"));
@@ -145,7 +162,8 @@ public class BillingPlanService {
                 }
                 long net = gross - recovery - retention;
                 if (net <= 0) throw new PlatformException.Invalid("After the advance recovery (" + recovery + ") and retention (" + retention + ") nothing is left to invoice for this milestone.");
-                var r = issue(plan, prj, Data.str(l, "kind"), net, tax, plan.number() + " line " + Data.lng(l, "lineNo"), "Milestone " + Data.str(l, "name") + " of project " + prj.number(), by);
+                boolean retRec = config.bool(PsModuleConfig.Keys.RETENTION_RECEIVABLE, null);
+                var r = issue(plan, prj, Data.str(l, "kind"), net, tax, plan.number() + " line " + Data.lng(l, "lineNo"), "Milestone " + Data.str(l, "name") + " of project " + prj.number(), retRec ? retention : 0L, retRec, recovery > 0 ? advanceInvoice(plan) : null, by);
                 l.put("billed", true); l.put("invoice", r.number()); l.put("recovery", recovery); l.put("retention", retention); l.put("net", net);
                 m.put("advanceRecovered", Data.lng(plan.data(), "advanceRecovered") + recovery); m.put("retentionHeld", Data.lng(plan.data(), "retentionHeld") + retention);
                 inv.add(Data.mapOf("number", r.number(), "kind", Data.str(l, "kind"), "line", Data.lng(l, "lineNo"), "net", net, "tax", tax, "fiNumber", r.fiNumber(), "status", "POSTED", "gross", gross, "recovery", recovery, "retention", retention));
@@ -158,7 +176,10 @@ public class BillingPlanService {
                 long amt = p.get("amount") == null ? outstanding : Data.lng(p, "amount");
                 if (amt <= 0 || amt > outstanding) throw new PlatformException.Invalid("The release must be between 1 and the outstanding retention " + outstanding + ".");
                 requireGates(prj.number());
-                var r = issue(plan, prj, "RETENTION", amt, tax, plan.number() + " retention", "Retention release for project " + prj.number(), by);
+                boolean retRec = config.bool(PsModuleConfig.Keys.RETENTION_RECEIVABLE, null);
+                String due = Data.str(plan.data(), "retentionReleaseDate");
+                if (retRec && due != null && LocalDate.now(clock).isBefore(LocalDate.parse(due))) throw new PlatformException.Invalid("The retention falls due on " + due + " (retention release date of the plan); it cannot be invoiced before then.");
+                var r = issue(plan, prj, "RETENTION", amt, tax, plan.number() + " retention", "Retention release for project " + prj.number(), 0L, retRec, null, by);
                 m.put("retentionReleased", Data.lng(plan.data(), "retentionReleased") + amt);
                 inv.add(Data.mapOf("number", r.number(), "kind", "RETENTION", "line", 0L, "net", amt, "tax", tax, "fiNumber", r.fiNumber(), "status", "POSTED"));
             }

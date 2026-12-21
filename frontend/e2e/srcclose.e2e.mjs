@@ -89,7 +89,7 @@ await step('shortlist screen ranks suppliers and shows the points of every facto
   expect(flagged.includes('compliance') && flagged.includes('-25'), 'the compliance concern costs 25 points and says why: ' + flagged);
   const other = await text(page.getByRole('table', { name: 'Factors of ' + V2 }));
   expect(other.includes('category') && other.includes('+15') === false && other.includes('15'), 'category match gives 15: ' + other);
-  const heads = await page.locator('.subcard h4').allInnerTexts();
+  const heads = await page.locator('.tile-dense h4').allInnerTexts();
   expect(heads[0].includes(V2) && heads[1].includes(V), 'the clean supplier ranks first: ' + heads.join(' / '));
 });
 

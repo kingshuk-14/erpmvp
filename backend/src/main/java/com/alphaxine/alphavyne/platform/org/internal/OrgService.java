@@ -47,6 +47,8 @@ public class OrgService implements OrgDirectory {
 
     @Override public boolean costCentreExists(String code) { return code != null && store.find(OrgUnitType.COST_CENTRE, code).filter(OrgUnit::active).isPresent(); }
 
+    @Override public boolean profitCentreExists(String code) { return code != null && store.find(OrgUnitType.PROFIT_CENTRE, code).filter(OrgUnit::active).isPresent(); }
+
     // ---- scope ----------------------------------------------------------------------------------------------
 
     static boolean visible(Principal who, OrgUnit u) {

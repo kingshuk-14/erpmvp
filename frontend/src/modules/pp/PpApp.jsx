@@ -9,7 +9,13 @@ import { DocDetail, DocForm, DocList } from '../../docs/DocPages.jsx';
 import { BASES, docs, pp, qm } from '../../docs/docApi.js';
 import { showValue } from '../../docs/fields.js';
 import ModelViewer from '../../components/ModelViewer.jsx';
+import Terminal from './PpTerminal.jsx';
+import { ConvertAllCard, CostSheetCard, ExceptionsCard, LevellingCard, TravellerCard } from './PpPlanning.jsx';
+import { OeeCharts } from './PpDashboard.jsx';
+import './pp.css';
 
+import { a1Page } from '../a1/A1Reports.jsx';
+const PpStockRequirements = a1Page('pp-stock-requirements'), PpScheduleAdherence = a1Page('pp-schedule-adherence');
 const NAV = [
   ['/pp/overview', 'Overview', 'pp.summary.read'],
   ['/pp/mrp', 'MRP run', 'pp.mrp.run'],
@@ -17,10 +23,13 @@ const NAV = [
   ['/pp/planorder', 'Planned orders', 'pp.planorder.read'],
   ['/pp/prodorder', 'Production orders', 'pp.prodorder.read'],
   ['/pp/capacity', 'Capacity and load', 'pp.capacity.read'],
+  ['/pp/stock-requirements', 'Stock and requirements list', 'pp.stockreq.read'],
+  ['/pp/schedule-adherence', 'Schedule adherence', 'pp.report.read'],
   ['/pp/sequencing', 'Sequencing', 'pp.capacity.read'],
   ['/pp/mps', 'Master schedule', 'pp.mps.read'],
   ['/pp/oee', 'OEE and bottlenecks', 'pp.capacity.read'],
   ['/pp/alerts', 'Alerts', 'pp.alert.read'],
+  ['/pp/terminal', 'Terminal (scan)', 'pp.prodorder.read'],
   ['/pp/shopfloor', 'Shop floor', 'pp.prodorder.read'],
   ['/pp/workinstr', 'Work instructions', 'pp.workinstr.read'],
   ['/pp/downtime', 'Downtime', 'pp.downtime.read'],
@@ -99,9 +108,11 @@ function RunExtras({ doc }) {
     <>
       <Feedback state={st} />
       {notes.map((n) => <div key={n} className="alert" role="status">{n}</div>)}
+      <ExceptionsCard doc={doc} />
       {table('Planned orders (made in-house)', planned, true)}
       {table('Purchase proposals', purchases, false)}
       {can('pp.mrp.run') && purchases.length > 0 && !doc.data.requisition && <button className="btn primary" disabled={st.busy} onClick={async () => { const r = await run(() => pp.requisition(doc.number), 'Requisition created.'); if (r) nav(`/mm/pr/${r.number}`); }}>Create purchase requisition</button>}
+      <ConvertAllCard plant={doc.data.plant} />
       {doc.data.requisition && <p className="muted small">Requisition <Link className="mono" to={`/mm/pr/${doc.data.requisition}`}>{doc.data.requisition}</Link> was created from this run.</p>}
     </>
   );
@@ -240,6 +251,7 @@ function Oee() {
   const [from, setFrom] = useState(() => new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10));
   const [to, setTo] = useState(today());
   const q = useQuery(() => pp.oee(plant, from, to), [plant, from, to]);
+  const tq = useQuery(() => pp.oeeTrend(plant, from, to, 7), [plant, from, to]);
   return (
     <>
       <PageHeader title="OEE, downtime and bottlenecks" subtitle="Availability (capacity less downtime), performance (standard minutes earned over minutes confirmed) and quality (good over reported pieces) per work centre. The bottleneck is the most heavily booked work centre." />
@@ -251,6 +263,7 @@ function Oee() {
         </div>
         <Async q={q}>{(d) => (
           <>
+            <OeeCharts d={d} trend={tq.data} />
             {d.workCentres.length === 0 ? <Empty>No work centres in this plant.</Empty> : (
               <table className="tbl compact" aria-label="OEE by work centre"><thead><tr><th>Work centre</th><th className="r">Availability</th><th className="r">Performance</th><th className="r">Quality</th><th className="r">OEE</th><th className="r">Utilisation</th><th className="r">Unplanned down (min)</th><th /></tr></thead>
                 <tbody>{d.workCentres.map((w) => <tr key={w.workCentre}><td>{w.workCentre} {w.name}</td><td className="r num">{pct(w.availabilityBp)}</td><td className="r num">{w.performanceMeasured ? pct(w.performanceBp) : w.performanceBasis === 'STANDARD_RATE_ASSUMED' ? `${pct(w.performanceBp)} (standard rate assumed)` : 'not measured'}</td><td className="r num">{w.qualityMeasured ? pct(w.qualityBp) : w.qualityBasis === 'ESTIMATED_AT_STANDARD_RATE' ? `${pct(w.qualityBp)} (estimated at standard rate)` : 'not measured'}</td><td className="r num"><strong>{pct(w.oeeBp)}</strong></td><td className="r num">{pct(w.utilisationBp)}</td><td className="r num">{w.unplannedDowntimeMilli / 1000}</td><td>{w.bottleneck && <span className="badge neg">Bottleneck</span>}</td></tr>)}</tbody></table>
@@ -325,6 +338,7 @@ function Capacity() {
           </table>
         ))}</Async>
       </Card>
+      <LevellingCard plant={plant} />
       <ResourceLoad plant={plant} />
     </>
   );
@@ -443,7 +457,7 @@ const extras = (doc, type) => {
   if (type.kind === 'WORKINSTR') return <InstructionDoc doc={doc} />;
   if (type.kind === 'MRPRUN') return <RunExtras doc={doc} />;
   if (type.kind === 'PLANORDER') return <PlanExtras doc={doc} />;
-  if (type.kind === 'PRODORDER') return <><ScheduleCard doc={doc} /><OrderExtras doc={doc} /><YieldCard doc={doc} /><VisionCard doc={doc} /></>;
+  if (type.kind === 'PRODORDER') return <><ScheduleCard doc={doc} /><OrderExtras doc={doc} /><CostSheetCard doc={doc} /><YieldCard doc={doc} /><VisionCard doc={doc} /><TravellerCard doc={doc} /></>;
   return null;
 };
 
@@ -459,10 +473,13 @@ export default function PpApp() {
           <Route path="sequencing" element={<Sequencing />} />
           <Route path="oee" element={<Oee />} />
           <Route path="alerts" element={<Alerts />} />
+          <Route path="terminal" element={<Terminal />} />
           <Route path="shopfloor" element={<ShopFloor />} />
+          <Route path="stock-requirements" element={<PpStockRequirements />} />
+          <Route path="schedule-adherence" element={<PpScheduleAdherence />} />
           <Route path=":kind" element={<DocList module="pp" route={R} />} />
           <Route path=":kind/new" element={<DocForm module="pp" route={R} defaults={() => ({ currency: 'INR', docDate: today(), companyCode: '1000', plant: '1010', storageLocation: '0001' })} />} />
-          <Route path=":kind/:number" element={<DocDetail module="pp" route={R} extras={extras} hideActions={['PLANORDER.convert']} />} />
+          <Route path=":kind/:number" element={<DocDetail module="pp" route={R} extras={extras} hideActions={['PLANORDER.convert', 'PRODORDER.op_start', 'PRODORDER.op_stop', 'PRODORDER.op_clear_clock']} />} />
           <Route path=":kind/:number/edit" element={<DocForm module="pp" route={R} />} />
         </Route>
       </Routes>

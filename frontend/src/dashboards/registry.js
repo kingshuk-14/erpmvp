@@ -7,6 +7,11 @@ export const DASHBOARDS = [
   { id: 'projects', title: 'Projects', path: '/dashboards/projects', icon: 'folder', keywords: 'portfolio margin health evm utilisation', anyOf: ['ps.portfolio.read', 'ps.project.read'], description: 'Portfolio health, margin, earned value and billing.' },
   { id: 'hr', title: 'People (HR)', path: '/dashboards/hr', icon: 'users', keywords: 'headcount attrition hires leavers workforce', anyOf: ['hcm.analytics.read', 'hcm.employee.read'], description: 'Headcount, attrition, tenure, contract expiries.' },
   { id: 'procurement', title: 'Procurement', path: '/dashboards/procurement', icon: 'cart', keywords: 'spend vendors purchase orders suppliers', anyOf: ['src.analytics.read', 'mm.po.read', 'mm.stock.read'], description: 'Spend by vendor, purchase orders, stock below reorder point.' },
+  // WP-14 role views: four fixed views; the layout of each comes from the server.
+  { id: 'role-pmo', title: 'PMO dashboard', path: '/dashboards/role/pmo', icon: 'folder', keywords: 'role pmo portfolio office reconciliation', anyOf: ['ps.portfolio.read'], description: 'Portfolio health, margin, billing and the project-to-ledger reconciliation.' },
+  { id: 'role-delivery-head', title: 'Delivery Head dashboard', path: '/dashboards/role/delivery-head', icon: 'users', keywords: 'role delivery head utilisation', anyOf: ['ps.portfolio.read', 'hcm.labour.read'], description: 'Utilisation, headcount and contract expiries.' },
+  { id: 'role-pm', title: 'Project Manager dashboard', path: '/dashboards/role/pm', icon: 'folder', keywords: 'role project manager', anyOf: ['ps.project.read'], description: 'Health, margin and billing of your projects.' },
+  { id: 'role-finance', title: 'Finance role dashboard', path: '/dashboards/role/finance-role', icon: 'finance', keywords: 'role finance close reconciliation', anyOf: ['fi.report.read'], description: 'Revenue, receivables, payables, cash and the project-to-ledger reconciliation.' },
 ];
 export const canSeeDashboard = (d, can) => d.anyOf.some((p) => can(p));
 export const dashboardNav = (can) => [

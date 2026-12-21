@@ -167,10 +167,29 @@ public class PmPlanning {
         return today.plusDays((long) Math.ceil((next - cur) / u));
     }
 
+    private com.alphaxine.alphavyne.platform.calendar.api.HolidayCalendar holidays;
+
+    /** Wave W4 (PM-R17): the shared calendar whose holidays move a date; optional. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setHolidays(com.alphaxine.alphavyne.platform.calendar.api.HolidayCalendar holidays) { this.holidays = holidays; }
+
     public LocalDate adjust(LocalDate d) {
-        if (!config.bool(PmModuleConfig.Keys.SKIP_WEEKENDS, null)) return d;
-        while (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY) d = d.plusDays(1);
+        boolean weekends = config.bool(PmModuleConfig.Keys.SKIP_WEEKENDS, null);
+        String cal = config.string(com.alphaxine.alphavyne.pm.api.PmW4.CFG_CALENDAR, null);
+        java.util.Set<LocalDate> off = cal == null || cal.isBlank() ? java.util.Set.of() : holidayDates(cal, d);
+        if (!weekends && off.isEmpty()) return d;
+        for (int i = 0; i < 60; i++) {
+            boolean weekend = weekends && (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY);
+            if (!weekend && !off.contains(d)) return d;
+            d = d.plusDays(1);
+        }
         return d;
+    }
+
+    /** Holidays of the configured calendar around the date; fails closed (a missing calendar or reader is refused, never ignored). */
+    private java.util.Set<LocalDate> holidayDates(String cal, LocalDate d) {
+        if (holidays == null) throw new PlatformException.Conflict("Scheduling calendar " + cal + " is configured but no calendar service is available.");
+        return holidays.holidayDates(cal, d, d.plusDays(60));
     }
 
     public long horizonDays() { return Math.max(0, config.number(PmModuleConfig.Keys.SCHEDULE_HORIZON_DAYS, null)); }

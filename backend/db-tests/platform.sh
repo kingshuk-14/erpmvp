@@ -2,7 +2,7 @@
 # Verifies, against a REAL PostgreSQL, (1) the platform schemas' own guarantees (immutability, constraints, gapless and
 # concurrent numbering) and (2) that every SQL statement the Jdbc* repositories issue is valid for the migrated schema
 # (PREPARE: parse + analyse + type-check; statements are not executed with data).
-# Usage: ./platform.sh [path-to-compiled-classes-root, default /tmp/avb]   (run dev-harness/build.sh first for part 2)
+# Usage: ./platform.sh [path-to-compiled-classes-root, default /tmp/avb]   (run standin/build.sh first for part 2)
 set -u
 DB=av_platform${DB_SUFFIX:-}
 HERE="$(cd "$(dirname "$0")" && pwd)"; MIG="$HERE/../src/main/resources/db/migration"
@@ -10,7 +10,7 @@ CLS="${1:-/tmp/avb}"   # directory holding sql.tsv (written by capture-sql.sh)
 export PGDATABASE=postgres
 psql -qc "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" || exit 2
 export PGDATABASE=$DB
-for m in audit masterdata numbering iam org config documents fi mm src migration; do
+for m in audit masterdata numbering iam org config documents fi mm src migration mail ops; do
   for f in $(ls "$MIG/$m"/V*.sql | sort -V); do psql -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null || { echo "migration failed: $f"; exit 2; }; done
 done
 pass=0; fail=0
@@ -75,7 +75,8 @@ expect_fail "iam: bad username" "check" "INSERT INTO iam.app_user (id,username,d
 expect_fail "iam: malformed permission code" "check" "INSERT INTO iam.permission VALUES ('fi.read','fi','x')"
 expect_ok   "iam: permission + role + grant" "INSERT INTO iam.permission VALUES ('fi.account.read','fi','x'); INSERT INTO iam.role (code,name) VALUES ('VIEWER','Viewer'); INSERT INTO iam.role_permission VALUES ('VIEWER','fi.account.read'); INSERT INTO iam.user_role VALUES ('$U','VIEWER')"
 expect_fail "iam: grant of unknown permission (FK)" "foreign key" "INSERT INTO iam.role_permission VALUES ('VIEWER','fi.nothing.read')"
-expect_fail "iam: bad scope type" "check" "INSERT INTO iam.user_scope VALUES ('$U','REGION','x')"
+expect_fail "iam: bad scope type (malformed name; any upper-case dimension is allowed since iam V5)" "check" "INSERT INTO iam.user_scope VALUES ('$U','region 1','x')"
+expect_ok   "iam: extra scope dimension (iam V5)" "INSERT INTO iam.user_scope VALUES ('$U','COST_CENTRE','CC1')"
 expect_ok   "iam: deleting a role cascades grants and assignments" "DELETE FROM iam.role WHERE code='VIEWER'"
 [ "$(val "SELECT count(*) FROM iam.role_permission")" = 0 ] && [ "$(val "SELECT count(*) FROM iam.user_role")" = 0 ] && ok "iam: cascade left no orphans" || bad "iam: cascade" ""
 
@@ -125,6 +126,6 @@ print("".join(o))' "$sql")
   done < "$CLS/sql.tsv"
   [ "$bads" = 0 ] && ok "all $n captured Jdbc* statements PREPARE against the migrated schema" || true
 else
-  echo "SKIP  Jdbc SQL check: $CLS/sql.tsv not found (run SqlCapture, see dev-harness/README in STATUS.md)"
+  echo "SKIP  Jdbc SQL check: $CLS/sql.tsv not found (run SqlCapture, see standin/README in STATUS.md)"
 fi
 echo; echo "passed=$pass failed=$fail"; [ "$fail" = 0 ]

@@ -25,7 +25,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
- * General-ledger opening balances from the legacy trial balance: one balanced document per company code and date, entry type OPENING (number prefix OB), posted
+ * General-ledger opening balances from the legacy trial balance: one balanced document per company code and date, entry type MIGRATION (number prefix MG), posted
  * through {@code PostingApi.postOpening}. Accounts that are AR / AP control accounts are refused here: their balances arrive as open items (OPEN_ITEM) so the
  * sub-ledger and the ledger agree. Amounts are major units (1234.56) in the company's local currency.
  */
@@ -52,7 +52,7 @@ public class OpeningBalanceImporter implements ImportHandler {
     @Override public String title() { return "Opening balances (general ledger)"; }
 
     @Override public String description() {
-        return "The legacy trial balance as one balanced OPENING document (prefix OB) per company code and date. Debits must equal credits per company code and date. AR / AP control accounts are not accepted: load them with the open-item importers. "
+        return "The legacy trial balance as one balanced MIGRATION document (prefix MG) per company code and date. Debits must equal credits per company code and date. AR / AP control accounts are not accepted: load them with the open-item importers. "
                 + "Include the migration clearing account line that balances the sub-ledger and stock loads you do separately. Rolling a batch back reverses the documents (the originals stay in the ledger).";
     }
 
@@ -84,7 +84,7 @@ public class OpeningBalanceImporter implements ImportHandler {
         String ccy = org.companyCurrency(company).orElse(null);
         if (ccy == null) r.error("Company code " + company + " does not exist or is inactive in the organisation structure.");
         LocalDate date = null;
-        try { date = ImportParse.date(r.get("postingDate")); } catch (IllegalArgumentException e) { r.error("Posting date: " + e.getMessage()); }
+        try { date = ImportParse.dateBetween(r.get("postingDate"), LocalDate.of(1990, 1, 1), LocalDate.of(2100, 12, 31)); } catch (IllegalArgumentException e) { r.error("Posting date: " + e.getMessage()); }
         Account acc = accounts.get(r.get("account"));
         if (acc == null) r.error("Account " + r.get("account") + " does not exist.");
         else if (acc.reconType() != null) r.error("Account " + acc.code() + " is the " + acc.reconType() + " control account: import its balance as open items (importer OPEN_ITEM) so the sub-ledger agrees with the ledger.");
@@ -103,7 +103,7 @@ public class OpeningBalanceImporter implements ImportHandler {
     private Draft draft(List<Parsed> g, String narration) {
         List<Draft.DraftLine> lines = new ArrayList<>();
         for (Parsed p : g) lines.add(new Draft.DraftLine(p.account(), p.debit() > 0 ? p.debit() : null, p.credit() > 0 ? p.credit() : null, p.memo()));
-        return new Draft(g.get(0).company(), g.get(0).date(), EntryType.OPENING, EntryScope.ALL, narration, "OPENING_BALANCE", lines, null);
+        return new Draft(g.get(0).company(), g.get(0).date(), EntryType.MIGRATION, EntryScope.ALL, narration, "OPENING_BALANCE", lines, null);
     }
 
     @Override

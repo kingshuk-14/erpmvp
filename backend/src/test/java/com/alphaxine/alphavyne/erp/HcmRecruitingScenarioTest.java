@@ -118,8 +118,15 @@ class HcmRecruitingScenarioTest {
         f.act("OFFER", offer, "approve", f.e.approver);
         Doc sent = f.act("OFFER", f.get("OFFER", offer.number()), "send", f.e.user);
         assertTrue(Data.str(sent.data(), "letter").contains("Candice Applicant (demo)") && Data.str(sent.data(), "letter").contains("450000.00"), Data.str(sent.data(), "letter"));
-        assertThrows(PlatformException.Conflict.class, () -> f.act("OFFER", sent, "accept", m("acceptedOn", "2026-12-05"), f.e.user), "the offer expired on 2026-12-01");
-        f.act("OFFER", sent, "accept", m("acceptedOn", "2026-11-25"), f.e.user);
+        assertThrows(PlatformException.Conflict.class, () -> f.act("OFFER", sent, "accept", m("acceptedOn", "2026-12-05", "signedName", "Test Candidate"), f.e.user), "the offer expired on 2026-12-01");
+        assertThrows(PlatformException.Invalid.class, () -> f.act("OFFER", sent, "accept", m("acceptedOn", "2026-11-25"), f.e.user), "click to sign needs the typed name (A-602)");
+        Doc accepted = f.act("OFFER", sent, "accept", m("acceptedOn", "2026-11-25", "signedName", "Test Candidate"), f.e.user);
+        Map<?, ?> ev = (Map<?, ?>) accepted.data().get("acceptance");
+        assertEquals("CLICK_TO_SIGN", ev.get("method"));
+        assertTrue(String.valueOf(ev.get("label")).contains("Not a qualified electronic signature"));
+        assertEquals(64, String.valueOf(ev.get("letterSha256")).length());
+        assertEquals(ev.get("letterSha256"), Data.str(accepted.data(), "letterSha256"), "the digest at acceptance equals the digest of the letter that was sent");
+        assertEquals(Boolean.TRUE, f.e.recruiting.verifyAcceptance(sent.number()).get("digestMatches"), "the evidence can be re-verified");
         // hire: employee, salary, onboarding, requisition filled
         Doc hired = f.act("APPLICATION", f.get("APPLICATION", app.number()), "hire", f.e.user);
         assertEquals("HIRED", hired.status());

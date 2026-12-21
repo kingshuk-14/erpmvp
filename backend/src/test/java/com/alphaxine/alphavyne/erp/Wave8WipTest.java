@@ -152,6 +152,7 @@ class Wave8WipTest {
         long dr = 0, cr = 0;
         for (String line : csv.split("\n")) {
             String[] c = line.split(",", -1);
+            if (c[0].startsWith("R")) continue;   // reversal lines of the prior month (A-763) are checked in their own test
             if (c.length > 6 && c[2].equals("Dr")) { dr += Long.parseLong(c[4]); assertEquals("UNB-1400", c[1], "the account key is a parameter"); }
             if (c.length > 6 && c[2].equals("Cr")) { cr += Long.parseLong(c[5]); assertEquals("PROJECT_REVENUE", c[1], "the default key from configuration"); }
         }
@@ -161,6 +162,31 @@ class Wave8WipTest {
         assertTrue(csv.contains("Reviewed by (CA),\n") && csv.contains("Signature,\n"), "blank sign-off block");
         assertFalse(csv.contains(w.b.number() + ","), "a project with nothing unbilled has no line");
         assertEquals("text/csv", j.get("mediaType"));
+    }
+
+    @Test void eachMonthsJournalReversesThePriorMonthsAndTheFooterStatesTheApproximation() {   // A-763 (CA, 2026-12-08)
+        W w = new W();
+        w.stage(w.plan(w.a, 2_000_000L, 0, 0, 5000));
+        long novUnbilled = Data.lng(((List<Map<String, Object>>) w.report("2026-11-01", "2026-11-30").get("totals")).get(0), "unbilledAtPeriodEnd");
+        assertTrue(novUnbilled > 0);
+        Map<String, Object> dec = w.x.e.wip.journal("1000", LocalDate.parse("2026-12-01"), LocalDate.parse("2026-12-31"), null, null, "UNB-1400", null, w.x.e.user);
+        String csv = String.valueOf(dec.get("content"));
+        assertEquals(novUnbilled, Data.lng(dec, "reversalTotal"), "the prior month-end figure is reversed");
+        assertEquals("2026-11-30", dec.get("reversalOf"));
+        long revDr = 0, revCr = 0, newDr = 0, newCr = 0;
+        for (String line : csv.split("\n")) {
+            String[] c = line.split(",", -1);
+            if (c.length < 8) continue;
+            boolean rev = c[0].startsWith("R") && "Y".equals(c[7]);
+            if (c[2].equals("Dr")) { if (rev) { revDr += Long.parseLong(c[4]); assertEquals("PROJECT_REVENUE", c[1], "the reversal debits revenue"); } else { newDr += Long.parseLong(c[4]); assertEquals("UNB-1400", c[1]); } }
+            if (c[2].equals("Cr")) { if (rev) { revCr += Long.parseLong(c[5]); assertEquals("UNB-1400", c[1], "the reversal credits the unbilled revenue account"); } else newCr += Long.parseLong(c[5]); }
+        }
+        assertEquals(novUnbilled, revDr); assertEquals(novUnbilled, revCr);
+        assertEquals(Data.lng(dec, "total"), newDr); assertEquals(newDr, newCr);
+        assertTrue(csv.contains("applied by value to the oldest work first"), "the footer says it is an approximation");
+        assertTrue(csv.contains("approximation"));
+        assertTrue(String.valueOf(w.report("2026-11-01", "2026-11-30").get("note")).contains("approximation"), "the report says so too");
+        assertEquals(0L, Data.lng(w.x.e.wip.journal("1000", LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-31"), null, null, null, null, w.x.e.user), "reversalTotal"), "nothing to reverse in the first month");
     }
 
     @Test void nothingIsPostedOrCreated() {

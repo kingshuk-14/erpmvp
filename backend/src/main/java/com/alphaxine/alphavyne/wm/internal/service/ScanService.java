@@ -46,9 +46,19 @@ public class ScanService {
         this.core = core; this.wm = wm; this.engine = engine; this.audit = audit; this.clock = clock; this.readers = readers;
     }
 
+    private ScanEventTx eventTx;
+
+    /** Optional: without it (plain unit tests) an event runs in the caller's transaction. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEventTx(ScanEventTx eventTx) { this.eventTx = eventTx; }
+
+    private <T> T inEventTx(java.util.function.Supplier<T> work) { return eventTx == null ? work.get() : eventTx.run(work); }
+
     private RecordStore store() { return core.store(); }
 
-    // Deliberately NOT @Transactional as a whole: each event is applied in its own transactions and a refused event is recorded, not rolled back (an outer transaction would be marked rollback-only by the inner proxies). The findForUpdate below therefore locks nothing; the guard is the version check on the final update plus the idempotent clientRef.
+    // Transactional as a whole: the row lock on the scan session (findForUpdate) serialises concurrent submissions of one session and is only a lock inside a transaction. Each event is applied in a transaction of
+    // its own (ScanEventTx, REQUIRES_NEW), so a refused event rolls back only itself and is recorded on the session instead of marking this transaction rollback-only.
+    @org.springframework.transaction.annotation.Transactional
     public List<Map<String, Object>> submit(String sessionNumber, List<Event> events, Principal by) {
         if (events == null || events.isEmpty()) throw new PlatformException.Invalid("No scan events.");
         if (events.size() > MAX_EVENTS) throw new PlatformException.Invalid("At most " + MAX_EVENTS + " events per request.");
@@ -73,43 +83,46 @@ public class ScanService {
             if (log.stream().anyMatch(e -> ref.equals(e.get("ref")))) { r.put("status", "DUPLICATE"); r.put("message", "Already received; not applied again."); results.add(r); continue; }
             Map<String, Object> entry = new LinkedHashMap<>(Data.mapOf("ref", ref, "at", ev.at() == null ? Instant.now(clock).toString() : ev.at(), "source", ev.source() == null ? "SCANNER" : ev.source(), "receivedAt", Instant.now(clock).toString()));
             try {
-                String bin = ScanCore.binCode(ev.bin());
-                if (!bin.matches("[A-Z0-9][A-Z0-9\\-]{0,19}")) throw new PlatformException.Invalid("Scan a bin label (bin code of 1-20 characters).");
-                Doc binDoc = wm.bin(plant, sloc, bin).orElseThrow(() -> new PlatformException.Invalid("Bin " + bin + " does not exist in " + plant + "/" + sloc + "."));
-                entry.put("bin", bin);
                 List<ScanCore.Item> items = new ArrayList<>();
-                boolean batchRead = ev.epcs() != null && !ev.epcs().isEmpty();
-                if (batchRead) {
-                    if (ev.epcs().size() > MAX_EPCS) throw new PlatformException.Invalid("At most " + MAX_EPCS + " tags per batch.");
-                    Map<String, Long> perMaterial = new LinkedHashMap<>();
-                    Set<String> seen = new LinkedHashSet<>();
-                    List<String> unreadable = new ArrayList<>();
-                    for (String epc : ev.epcs()) {
-                        if (!seen.add(epc == null ? "" : epc.trim().toUpperCase(java.util.Locale.ROOT))) continue;   // the same tag read again in a batch counts once
-                        try { ScanCore.Item i = core.resolveTag(epc); perMaterial.merge(i.material(), i.qtyMilli(), Long::sum); } catch (PlatformException.Invalid x) { unreadable.add(x.getMessage()); }
-                    }
-                    for (Map.Entry<String, Long> m : perMaterial.entrySet()) items.add(ScanCore.Item.of(m.getKey(), m.getValue(), "RFID"));
-                    entry.put("tags", seen.size()); entry.put("unreadable", unreadable.size());
-                    if (items.isEmpty()) throw new PlatformException.Invalid("No readable tag in the batch" + (unreadable.isEmpty() ? "." : ": " + unreadable.get(0)));
-                } else {
-                    ScanCore.Item i = core.resolve(ev.code());
-                    long q = ev.qty() == null || ev.qty().isBlank() ? i.qtyMilli() : Math.multiplyExact(Qty.milli(ev.qty()), i.unitMilli()) / 1000;
-                    if (q <= 0) throw new PlatformException.Invalid("Quantity must be greater than zero.");
-                    if (i.serial() != null && !serials.add(i.material() + "|" + i.serial())) throw new PlatformException.Invalid("Serial " + i.serial() + " of material " + i.material() + " was already scanned in this session.");
-                    items.add(new ScanCore.Item(i.material(), q, 1, i.gtin14(), i.batch(), i.serial(), i.expiry(), i.how()));
-                    if (i.serial() != null) entry.put("serial", i.serial());
-                    if (i.batch() != null) entry.put("batch", i.batch());
-                }
                 List<String> notes = new ArrayList<>();
-                for (ScanCore.Item i : items) {
-                    entry.put("material", i.material()); entry.put("qty", Qty.of(i.qtyMilli()));
-                    switch (process) {
-                        case "INBOUND" -> notes.add(inbound(plant, sloc, reference, i, bin, by));
-                        case "OUTBOUND" -> notes.add(outbound(plant, sloc, reference, i, bin, by));
-                        default -> notes.add(count(counts, bins, binDoc, i, bin, batchRead, blind));
+                inEventTx(() -> {
+                    String bin = ScanCore.binCode(ev.bin());
+                    if (!bin.matches("[A-Z0-9][A-Z0-9\\-]{0,19}")) throw new PlatformException.Invalid("Scan a bin label (bin code of 1-20 characters).");
+                    Doc binDoc = wm.bin(plant, sloc, bin).orElseThrow(() -> new PlatformException.Invalid("Bin " + bin + " does not exist in " + plant + "/" + sloc + "."));
+                    entry.put("bin", bin);
+                    boolean batchRead = ev.epcs() != null && !ev.epcs().isEmpty();
+                    if (batchRead) {
+                        if (ev.epcs().size() > MAX_EPCS) throw new PlatformException.Invalid("At most " + MAX_EPCS + " tags per batch.");
+                        Map<String, Long> perMaterial = new LinkedHashMap<>();
+                        Set<String> seen = new LinkedHashSet<>();
+                        List<String> unreadable = new ArrayList<>();
+                        for (String epc : ev.epcs()) {
+                            if (!seen.add(epc == null ? "" : epc.trim().toUpperCase(java.util.Locale.ROOT))) continue;   // the same tag read again in a batch counts once
+                            try { ScanCore.Item i = core.resolveTag(epc); perMaterial.merge(i.material(), i.qtyMilli(), Long::sum); } catch (PlatformException.Invalid x) { unreadable.add(x.getMessage()); }
+                        }
+                        for (Map.Entry<String, Long> m : perMaterial.entrySet()) items.add(ScanCore.Item.of(m.getKey(), m.getValue(), "RFID"));
+                        entry.put("tags", seen.size()); entry.put("unreadable", unreadable.size());
+                        if (items.isEmpty()) throw new PlatformException.Invalid("No readable tag in the batch" + (unreadable.isEmpty() ? "." : ": " + unreadable.get(0)));
+                    } else {
+                        ScanCore.Item i = core.resolve(ev.code());
+                        long q = ev.qty() == null || ev.qty().isBlank() ? i.qtyMilli() : Math.multiplyExact(Qty.milli(ev.qty()), i.unitMilli()) / 1000;
+                        if (q <= 0) throw new PlatformException.Invalid("Quantity must be greater than zero.");
+                        if (i.serial() != null && !serials.add(i.material() + "|" + i.serial())) throw new PlatformException.Invalid("Serial " + i.serial() + " of material " + i.material() + " was already scanned in this session.");
+                        items.add(new ScanCore.Item(i.material(), q, 1, i.gtin14(), i.batch(), i.serial(), i.expiry(), i.how()));
+                        if (i.serial() != null) entry.put("serial", i.serial());
+                        if (i.batch() != null) entry.put("batch", i.batch());
                     }
-                }
-                if (items.size() > 1) entry.put("material", String.join(",", items.stream().map(ScanCore.Item::material).toList()));
+                    for (ScanCore.Item i : items) {
+                        entry.put("material", i.material()); entry.put("qty", Qty.of(i.qtyMilli()));
+                        switch (process) {
+                            case "INBOUND" -> notes.add(inbound(plant, sloc, reference, i, bin, by));
+                            case "OUTBOUND" -> notes.add(outbound(plant, sloc, reference, i, bin, by));
+                            default -> notes.add(count(counts, bins, binDoc, i, bin, batchRead, blind));
+                        }
+                    }
+                    if (items.size() > 1) entry.put("material", String.join(",", items.stream().map(ScanCore.Item::material).toList()));
+                    return null;
+                });
                 entry.put("result", "APPLIED"); entry.put("message", String.join(" ", notes));
                 r.put("status", "APPLIED"); r.put("message", entry.get("message")); r.put("material", entry.get("material"));
             } catch (PlatformException.Invalid | PlatformException.Conflict | PlatformException.NotFound | IllegalArgumentException | ArithmeticException x) {

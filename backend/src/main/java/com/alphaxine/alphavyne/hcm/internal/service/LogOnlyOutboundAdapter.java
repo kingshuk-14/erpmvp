@@ -8,5 +8,7 @@ import org.springframework.stereotype.Component;
 public class LogOnlyOutboundAdapter implements HrOutboundAdapter {
     @Override public boolean supports(String channel) { return true; }
 
+    @Override public boolean fallback() { return true; }
+
     @Override public Result deliver(Message message) { return new Result(false, null, "No external service is connected for " + message.channel() + " (approval A-22); recorded only."); }
 }

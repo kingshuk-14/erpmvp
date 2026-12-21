@@ -4,6 +4,8 @@ import Icon from './Icon.jsx';
 import { Popover } from './Overlays.jsx';
 import { Pagination } from './Nav.jsx';
 import { EmptyState, ErrorState, SkeletonTable } from './States.jsx';
+import TableViews from './TableViews.jsx';
+import { restore, screenKey } from './tableViews.js';
 import { cellText, cellValue, clampPage, filterRows, nextSort, paginate, sortRows } from './tableLogic.js';
 
 /**
@@ -15,7 +17,7 @@ import { cellText, cellValue, clampPage, filterRows, nextSort, paginate, sortRow
 export default function DataTable({
   columns, rows, rowKey = (r) => r.id ?? r.number, label, loading, error, onRetry, empty = 'Nothing to show.', emptyTitle,
   pageSize: initialSize = 25, paginated = true, filterRow = false, chooser = true, zebra = false, dense = false, selectable = false,
-  onSelectionChange, to, onRowClick, toolbar, footer, initialSort = null, caption,
+  onSelectionChange, to, onRowClick, toolbar, footer, initialSort = null, caption, savedViews = Boolean(label),
 }) {
   const [sort, setSort] = useState(initialSort);
   const [filters, setFilters] = useState({});
@@ -24,6 +26,8 @@ export default function DataTable({
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(initialSize);
   const [selected, setSelected] = useState(() => new Set());
+  const screen = screenKey(typeof window === 'undefined' ? '' : window.location.hash, label);
+  const applyView = (data) => { const r = restore(data, columns); setSort(r.sort); setFilters(r.filters); setShowFilters(Object.keys(r.filters).length > 0 || showFilters); setHidden(r.hidden); if (r.size) setSize(r.size); };
   const visible = columns.filter((c) => !hidden.has(c.key));
   const all = rows ?? [];
   const processed = useMemo(() => sortRows(filterRows(all, columns, filters), columns, sort), [all, columns, filters, sort]);
@@ -48,6 +52,11 @@ export default function DataTable({
           <button type="button" className={`btn ghost sm${showFilters ? ' on' : ''}`} aria-pressed={showFilters} onClick={() => setShowFilters(!showFilters)}>
             <Icon name="filter" size={14} />Filters{activeFilters ? ` (${activeFilters})` : ''}
           </button>
+          {savedViews && (
+            <Popover buttonClass="btn ghost sm" icon="bookmark" label="Views" ariaLabel="Saved table views">
+              {(close) => <TableViews screen={screen} close={close} onApply={applyView} getState={() => ({ sort, filters, hidden, size })} />}
+            </Popover>
+          )}
           {chooser && (
             <Popover buttonClass="btn ghost sm" icon="columns" label="Columns" ariaLabel="Choose columns">
               <fieldset className="dt-chooser"><legend className="sr-only">Visible columns</legend>
